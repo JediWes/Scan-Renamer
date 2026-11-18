@@ -61,3 +61,19 @@ def salvar_presets(dados):
             json.dump(dados, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
+
+
+def carregar_secao(nome):
+    """Bloco de configuracao nomeado (ex.: '_procuracoes')."""
+    valor = carregar_config().get(nome, {})
+    return valor if isinstance(valor, dict) else {}
+
+
+def salvar_secao(nome, dados):
+    try:
+        cfg = carregar_config()
+        cfg[nome] = dados
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass

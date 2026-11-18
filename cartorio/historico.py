@@ -14,8 +14,9 @@ RENOMEAR = "renomear"     # monitoramento automatico
 LOTE     = "lote"         # renomeacao em lote
 SCANNER  = "scanner"      # PDF gerado pela aba Scanner
 DESFAZER = "desfazer"     # reversao de uma renomeacao
+PROCURACAO = "procuracao" # procuracao nomeada pelo conteudo
 
-DESFAZIVEIS = (RENOMEAR, LOTE)
+DESFAZIVEIS = (RENOMEAR, LOTE, PROCURACAO)
 
 _lock = threading.Lock()
 

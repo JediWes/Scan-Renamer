@@ -8,6 +8,7 @@ Sistema desktop desenvolvido em Python para automatização do fluxo de digitali
 - **Scanner integrado** — controle do Brother DS-940DW via WIA (resolução, cor, frente e verso, várias páginas, presets)
 - **Digitalizar direto para a declaração** — o PDF é salvo na pasta do tipo escolhido já com o próximo `imageNNNNNN`
 - **Papéis maiores que A4** — tamanho de leitura Ofício, Legal ou máximo do scanner, com corte automático da borda que o scanner preenche fora da folha (branca ou preta, nos quatro lados); opção de ajustar ao A4 no PDF (reduz sem cortar, como a impressora)
+- **Procurações nomeadas pelo conteúdo** — lê o documento (texto do PDF ou OCR) e nomeia: pública como `Procuração pública <outorgante>`, particular de veículo como `Procuração referente ao veículo de placa <placa>`, demais particulares como `Procuração particular <outorgante>`; o que não for identificado fica como `Procuração - revisar <data>` para correção com dois cliques
 - **Remoção de versos em branco** — no modo frente e verso, versos vazios são descartados (a frente nunca é removida)
 - **Histórico e desfazer** — toda renomeação e digitalização fica registrada em `historico.csv`; a última renomeação pode ser desfeita (Ctrl+Z)
 - **Visualizador** — preview de imagens e PDFs com zoom
@@ -42,6 +43,8 @@ cartorio/
   scanner.py             WIA via sessão PowerShell, modo de cor, páginas em branco, PDF
   renomeador.py          monitoramento de pasta (watchdog)
   historico.py           registro em CSV e desfazer
+  ocr.py                 leitura de texto (PDF, OCR do Windows, Tesseract)
+  procuracao.py          classificação e nome das procurações, fila e monitoramento
   instancia.py           instância única
   logo_data.py           logo embutida
   ui/                    janelas e abas (Tkinter)
@@ -51,6 +54,14 @@ assets/                  logo vetorizada (SVG e PNG) e fontes
 ```
 
 Arquivos gerados ao lado do `main.py`: `cartorio_config.json`, `scanner_presets.json`, `historico.csv` e `erros.log`.
+
+## Leitura de procurações (OCR)
+
+O texto é lido no próprio computador, sem enviar nada para a internet:
+
+1. PDF com texto digital: lido direto.
+2. PDF escaneado ou imagem: OCR do Windows 10/11 (já vem no sistema). Requer o idioma Português (Brasil) instalado em Configurações > Hora e idioma > Idioma.
+3. Se o Tesseract estiver instalado (com o idioma `por`), é usado como reserva.
 
 ## Tipografia e abertura
 

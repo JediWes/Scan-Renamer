@@ -11,6 +11,8 @@ from tkinter import ttk, filedialog, messagebox, simpledialog
 from .. import historico
 from ..config import carregar_presets, salvar_presets, PRESET_ULTIMO
 from ..constantes import TIPOS
+from ..procuracao import caminho_livre
+from ..renomeador import ignorar_temporariamente
 from ..scanner import (MODOS_COR_LABEL, PAPEIS, PAPEL_PADRAO, aparar_bordas, area_limitada,
                        pagina_em_branco, scanner_listar_dispositivos, scanner_uma_pagina,
                        tifs_para_pdf)
@@ -28,16 +30,18 @@ COR_CHAVE = {v: k for k, v in COR_ROTULO.items()}
 DESTINO_PASTA = "Pasta escolhida"
 DESTINO_ROTULO = {t: f"Declaração de {t}" for t in TIPOS}
 DESTINO_TIPO = {v: k for k, v in DESTINO_ROTULO.items()}
+DESTINO_PROC = "Procurações (nome automático)"
 
 
 class AbaScanner(tk.Frame):
     RESOLUCOES = ["100", "150", "200", "300", "400", "600"]
 
-    def __init__(self, parent, log_callback, obter_aba=None, notificar=None):
+    def __init__(self, parent, log_callback, obter_aba=None, notificar=None, procuracoes=None):
         """obter_aba(tipo) devolve a AbaDeclaracao do tipo, para salvar como imageNNNNNN."""
         super().__init__(parent, bg=T("BG"))
         self.log_cb        = log_callback
         self.notificar     = notificar or (lambda *a, **k: None)
+        self._procuracoes  = procuracoes   # ControleProcuracoes, opcional
         self._obter_aba    = obter_aba or (lambda tipo: None)
         self._presets      = carregar_presets()
         self._dispositivos = []
@@ -146,6 +150,7 @@ class AbaScanner(tk.Frame):
         self.destino_var = tk.StringVar(value=DESTINO_PASTA)
         ttk.Combobox(left, textvariable=self.destino_var, state="readonly", font=FONT_SM,
                      values=[DESTINO_PASTA] + list(DESTINO_ROTULO.values())
+                     + ([DESTINO_PROC] if self._procuracoes is not None else [])
                      ).pack(fill="x", pady=(4, 8))
         self.destino_var.trace_add("write", lambda *_: self._atualizar_opcoes())
 
@@ -218,10 +223,13 @@ class AbaScanner(tk.Frame):
     def _tipo_destino(self):
         return DESTINO_TIPO.get(self.destino_var.get())
 
+    def _eh_procuracao(self):
+        return self._procuracoes is not None and self.destino_var.get() == DESTINO_PROC
+
     def _atualizar_opcoes(self):
         """Habilita opcoes conforme o contexto e mostra o destino escolhido."""
         self._chk_branco.configure(state="normal" if self.duplex_var.get() else "disabled")
-        tipo = self._tipo_destino()
+        tipo = self._tipo_destino() or self._eh_procuracao()
         self._chk_nome.configure(state="disabled" if tipo else "normal")
         if tipo:
             self._dest_pasta.pack_forget()
@@ -232,6 +240,17 @@ class AbaScanner(tk.Frame):
             self._dest_pasta.pack(fill="x", pady=(0, 0))
 
     def atualizar_info_destino(self):
+        if self._eh_procuracao():
+            pasta = self._procuracoes.pasta_valida()
+            if not pasta:
+                self._dest_info.configure(
+                    fg=T("WARN"), text="A pasta das procurações não está configurada. "
+                                       "Defina-a na aba Procurações antes de digitalizar.")
+            else:
+                self._dest_info.configure(
+                    fg=T("SUBTEXT"), text=f"Pasta: {pasta}\nO nome do arquivo é definido "
+                                          "pela leitura do documento.")
+            return
         tipo = self._tipo_destino()
         if not tipo:
             return
@@ -257,6 +276,8 @@ class AbaScanner(tk.Frame):
 
     def _pasta_destino(self):
         """Pasta onde o PDF sera salvo, ou None se invalida."""
+        if self._eh_procuracao():
+            return self._procuracoes.pasta_valida()
         tipo = self._tipo_destino()
         if tipo:
             aba = self._obter_aba(tipo)
@@ -316,7 +337,7 @@ class AbaScanner(tk.Frame):
             "perg_nome":  self.perg_nome_var.get(),
             "papel":      self.papel_var.get(),
             "ajustar_a4": self.a4_var.get(),
-            "destino":    self._tipo_destino() or "",
+            "destino":    self._tipo_destino() or ("procuracao" if self._eh_procuracao() else ""),
             "pasta":      self.dest_var.get().strip(),
         }
 
@@ -335,7 +356,10 @@ class AbaScanner(tk.Frame):
         self.papel_var.set(papel if papel in PAPEIS else PAPEL_PADRAO)
         self.a4_var.set(bool(p.get("ajustar_a4", False)))
         destino = p.get("destino", "")
-        self.destino_var.set(DESTINO_ROTULO.get(destino, DESTINO_PASTA))
+        if destino == "procuracao" and self._procuracoes is not None:
+            self.destino_var.set(DESTINO_PROC)
+        else:
+            self.destino_var.set(DESTINO_ROTULO.get(destino, DESTINO_PASTA))
         pasta = p.get("pasta", "")
         if pasta:
             self.dest_var.set(pasta)
@@ -434,6 +458,8 @@ class AbaScanner(tk.Frame):
             tipo = self._tipo_destino()
             msg = (f"Configure a pasta de {tipo} na aba Renomeador antes de digitalizar."
                    if tipo else "Selecione uma pasta de destino existente antes de digitalizar.")
+            if self._eh_procuracao():
+                msg = "Configure a pasta das procurações na aba Procurações antes de digitalizar."
             self.notificar("Pasta de destino inválida", msg, "erro")
             return
         self._salvar_ultimo()
@@ -586,8 +612,13 @@ class AbaScanner(tk.Frame):
         tipo = self._tipo_destino()
         aba  = self._obter_aba(tipo) if tipo else None
         numero = None
+        proc = self._eh_procuracao()
         if aba:
             pdf_path, numero = aba.reservar_numero(".pdf")
+        elif proc:
+            # Nome provisorio; a leitura do documento define o nome final
+            pdf_path = caminho_livre(pasta, "scan_" + time.strftime("%Y%m%d_%H%M%S"), ".pdf")
+            ignorar_temporariamente(pdf_path, 120)
         else:
             pdf_path = self._caminho_pasta_livre(pasta)
             if not pdf_path:
@@ -604,7 +635,8 @@ class AbaScanner(tk.Frame):
             return
         n_pag = len(self._tifs_sessao)
         nome_exib = os.path.basename(pdf_path)
-        historico.registrar(historico.SCANNER, tipo or "", pasta, f"{n_pag} página(s)", nome_exib)
+        historico.registrar(historico.SCANNER, tipo or ("Procuração" if proc else ""), pasta,
+                            f"{n_pag} página(s)", nome_exib)
         self._limpar_sessao()
         self._set_status("Salvo: " + nome_exib, T("OK"))
         detalhe = ""
@@ -615,5 +647,8 @@ class AbaScanner(tk.Frame):
         if aba:
             aba.registrar_scan(pdf_path)
             self.atualizar_info_destino()
+        elif proc:
+            self._procuracoes.processador.enfileirar(pdf_path)
+            self.log_cb(f"Lendo procuração digitalizada: {nome_exib}", "info")
         else:
             self.log_cb("Scan salvo: " + pdf_path, "ok")

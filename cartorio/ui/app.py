@@ -6,13 +6,15 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from .. import historico, tema
-from ..config import carregar_preferencias, salvar_preferencias
+from ..config import BASE_DIR, carregar_preferencias, salvar_preferencias
+from ..procuracao import ControleProcuracoes
 from ..constantes import VERSAO, TIPOS, EXTENSOES_PADRAO
 from ..renomeador import ignorar_temporariamente
 from ..scanner import aquecer_powershell, encerrar_powershell
 from ..tema import T, FONT_XS, F_MONO, F_SECAO, F_SUBTITULO, F_TITULO, aplicar_estilo_ttk, carregar_logo, configurar_fontes, registrar_fontes_embutidas
 from . import anim
 from .aba_declaracao import AbaDeclaracao
+from .aba_procuracao import AbaProcuracao
 from .aba_scanner import AbaScanner
 from .configuracoes import TelaConfiguracoes
 from .historico import JanelaHistorico
@@ -25,6 +27,10 @@ class App(tk.Tk):
         registrar_fontes_embutidas()   # antes de criar a janela Tk
         super().__init__()
         configurar_fontes(self)
+        # Procuracoes: fila de leitura e monitoramento vivem fora da interface,
+        # para continuar durante a troca de tema
+        self._ctrl_proc = ControleProcuracoes(
+            ao_resultado=lambda r: self.after(0, lambda: self._ao_resultado_proc(r)))
         prefs = carregar_preferencias()
         tema.definir_tema(prefs.get("tema", "escuro"))
         self._prefs = {
@@ -122,6 +128,9 @@ class App(tk.Tk):
             return False
         self._log_global("Desfeito: " + msg, "warn")
         self.notificar("Renomeação desfeita", msg, "aviso")
+        if entrada.get("acao") == historico.PROCURACAO:
+            self._aba_proc.caminho_alterado(os.path.join(entrada["pasta"], entrada["para"]),
+                                            os.path.join(entrada["pasta"], entrada["de"]))
         aba = self.abas.get(entrada["tipo"])
         m = re.fullmatch(r"image(\d{6})\.\w+", entrada["para"], re.IGNORECASE)
         if aba and m:
@@ -132,13 +141,35 @@ class App(tk.Tk):
     def _aba_ativa(self):
         return self.abas[self._tab_ativa_var.get()]
 
-    def _toggle_aba_ativa(self):         self._aba_ativa()._toggle()
+    def _toggle_aba_ativa(self):
+        if self._main_tab_var.get() == "Procurações":
+            self._aba_proc.alternar()
+        else:
+            self._aba_ativa()._toggle()
+
+    def _ao_resultado_proc(self, r):
+        """Procuracao processada (chamado na thread da interface)."""
+        nome = os.path.basename(r.destino) if r.destino else os.path.basename(r.original)
+        if r.erro:
+            self._log_global(f"Procuração: falha ao ler {os.path.basename(r.original)}: {r.erro}", "err")
+            self.notificar("Não foi possível ler a procuração", r.erro, "erro", duracao_ms=8000)
+        elif r.revisar:
+            self._log_global(f"Procuração para revisar: {nome}  ({r.analise.motivo()})", "warn")
+            self.notificar("Procuração precisa de revisão", r.analise.motivo(), "aviso",
+                           duracao_ms=7000)
+        else:
+            self._log_global(f"{os.path.basename(r.original)}  →  {nome}", "ok")
+            self.notificar("Procuração nomeada", nome, "ok")
+        try:
+            self._aba_proc.adicionar(r)
+        except (AttributeError, tk.TclError):
+            pass
     def _verificar_aba_ativa(self):      self._aba_ativa()._verificar_numeracao()
     def _escolher_pasta_aba_ativa(self): self._aba_ativa()._escolher_pasta()
 
     def _mostrar_atalhos(self):
         messagebox.showinfo("Atalhos de Teclado",
-            "F5          Iniciar / Parar monitoramento\n"
+            "F5          Iniciar / Parar monitoramento (aba atual)\n"
             "F2          Verificar numeração da pasta\n"
             "Ctrl+O      Escolher pasta\n"
             "Ctrl+,      Abrir configurações\n"
@@ -241,6 +272,8 @@ class App(tk.Tk):
             p = aba.pasta_var.get().strip()
             if p and os.path.isdir(p) and not aba.monitorando:
                 aba._iniciar()
+        if self._ctrl_proc.pasta_valida() and not self._ctrl_proc.monitorando:
+            self._aba_proc.alternar()
 
     def report_callback_exception(self, exc, val, tb):
         """Erros em callbacks do Tk aparecem no log em vez de sumir."""
@@ -257,8 +290,7 @@ class App(tk.Tk):
         except Exception:
             pass
         try:
-            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                   "erros.log"), "a", encoding="utf-8") as f:
+            with open(os.path.join(BASE_DIR, "erros.log"), "a", encoding="utf-8") as f:
                 f.write(time.strftime("[%Y-%m-%d %H:%M:%S]\n") + detalhe + "\n")
         except Exception:
             pass
@@ -272,6 +304,14 @@ class App(tk.Tk):
                 icon="warning", parent=self):
             return
         ativos = [t for t, a in self.abas.items() if a.monitorando]
+        if self._ctrl_proc.monitorando:
+            ativos.append("Procurações")
+        if self._ctrl_proc.ocupado and not messagebox.askyesno(
+                "Procurações na fila",
+                f"{self._ctrl_proc.ocupado} procuração(ões) ainda sendo lida(s).\n\n"
+                "Fechar mesmo assim? Os arquivos ficam com o nome original.",
+                icon="warning", parent=self):
+            return
         if ativos:
             if not messagebox.askyesno(
                 "Monitoramento ativo",
@@ -284,6 +324,7 @@ class App(tk.Tk):
         self._prefs["aba_principal"] = self._main_tab_var.get()
         salvar_preferencias(self._prefs)
         self._aba_scanner._limpar_sessao()
+        self._ctrl_proc.parar()
         encerrar_powershell()
         self.destroy()
 
@@ -332,7 +373,7 @@ class App(tk.Tk):
         # Abas principais com indicador deslizante e conteudo que entra deslizando
         self._main_tab_var = tk.StringVar(value="Renomeador")
         self._main_frames  = {}
-        nomes_main = ["Renomeador", "Scanner"]
+        nomes_main = ["Renomeador", "Scanner", "Procurações"]
         main_content = tk.Frame(body, bg=T("BG"))
 
         def _ao_trocar(nome, anterior):
@@ -431,8 +472,15 @@ class App(tk.Tk):
         scanner_frame = self._main_frames["Scanner"]
         self._aba_scanner = AbaScanner(scanner_frame, self._log_global,
                                        obter_aba=self.abas.get,
-                                       notificar=lambda *a, **k: self.notificar(*a, **k))
+                                       notificar=lambda *a, **k: self.notificar(*a, **k),
+                                       procuracoes=self._ctrl_proc)
         self._aba_scanner.pack(fill="both", expand=True)
+
+        # Aba Procuracoes
+        self._aba_proc = AbaProcuracao(self._main_frames["Procurações"], self._ctrl_proc,
+                                       notificar=lambda *a, **k: self.notificar(*a, **k),
+                                       log=self._log_global)
+        self._aba_proc.pack(fill="both", expand=True)
 
         self.update_idletasks()
         self._abas_main.selecionar("Renomeador", animar=False)
