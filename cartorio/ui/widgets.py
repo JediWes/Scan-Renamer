@@ -702,3 +702,45 @@ class Odometro(tk.Canvas):
         e.bind("<KP_Enter>", confirmar)
         e.bind("<FocusOut>", confirmar)
         e.bind("<Escape>", fechar)
+
+
+# Ponto de status
+
+class PontoStatus(tk.Canvas):
+    """Ponto colorido; quando ativo, pulsa com um anel que se expande e some."""
+    TAM = 12
+
+    def __init__(self, pai, cor=None):
+        fundo = _fundo_de(pai)
+        super().__init__(pai, width=self.TAM, height=self.TAM, bg=fundo, highlightthickness=0, bd=0)
+        self._fundo = fundo
+        c = self.TAM / 2
+        self._anel = self.create_oval(c, c, c, c, outline=fundo, width=1)
+        self._ponto = self.create_oval(c - 3.5, c - 3.5, c + 3.5, c + 3.5, fill=cor or T("MUTED"),
+                                       outline="")
+        self._cor = cor or T("MUTED")
+        self._pulsando = False
+
+    def definir(self, cor, pulsar=False):
+        anterior, self._cor = self._cor, cor
+        anim.animar(self, "cor", 250,
+                    lambda p: self.itemconfigure(self._ponto, fill=anim.misturar(anterior, cor, p)))
+        if pulsar and not self._pulsando:
+            self._pulsando = True
+            self._pulso()
+        elif not pulsar:
+            self._pulsando = False
+            anim.parar(self, "pulso")
+            c = self.TAM / 2
+            self.coords(self._anel, c, c, c, c)
+
+    def _pulso(self):
+        if not self._pulsando:
+            return
+        c = self.TAM / 2
+
+        def quadro(p):
+            r = 3.5 + 2.5 * p
+            self.coords(self._anel, c - r, c - r, c + r, c + r)
+            self.itemconfigure(self._anel, outline=anim.misturar(self._cor, self._fundo, p))
+        anim.animar(self, "pulso", 1300, quadro, ao_fim=self._pulso, easing=anim.ease_out_cubic)

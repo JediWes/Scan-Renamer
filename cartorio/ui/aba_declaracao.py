@@ -1,20 +1,21 @@
-"""Aba de cada tipo de declaracao (Nascimento, Obito, Natimorto)."""
+"""Cartao de cada tipo de declaracao (Nascimento, Obito, Natimorto)."""
 import os
 import re
 import threading
 import tkinter as tk
 from tkinter import filedialog
 
-from ..tema import T, FONT, FONT_SM, FONT_XS, F_ABA, F_MINI, F_MONO_B, F_MONO_XS, F_PEQ_B, F_SECAO, espacado
+from ..tema import T, FONT, FONT_XS, F_MONO_B, F_PEQ_B, F_SECAO
 from . import anim
 from .widgets import Botao, CampoTexto, Odometro
+from .cartao import atualizar_status_cartao, cabecalho_cartao
 
 try:
     from watchdog.observers.winapi import WindowsApiObserver as Observer
 except (ImportError, AttributeError, OSError):
     from watchdog.observers import Observer
 
-from ..arquivos import detectar_proximo_numero, contar_arquivos_pasta, carregar_thumbnail
+from ..arquivos import detectar_proximo_numero, contar_arquivos_pasta
 from ..config import carregar_config, salvar_config
 from ..constantes import EXTENSOES_PADRAO
 from ..renomeador import RenomeadorHandler
@@ -23,12 +24,17 @@ from .visualizador import JanelaVisualizacao
 
 
 class AbaDeclaracao(tk.Frame):
-    PW = 180; PH = 155
+    PH = 120
 
-    def __init__(self, parent, tipo, app_log, get_prefs, notificar=None):
+    def __init__(self, parent, tipo, app_log, get_prefs, notificar=None,
+                 monitorar=True, ao_mudar_monitorar=None, ao_mudar_estado=None, descricao=""):
         super().__init__(parent, bg=T("PANEL"))
         self.tipo = tipo; self.app_log = app_log; self.get_prefs = get_prefs
         self.notificar = notificar or (lambda *a, **k: None)
+        self.descricao = descricao
+        self.monitorar_var = tk.BooleanVar(value=monitorar)
+        self._ao_mudar_monitorar = ao_mudar_monitorar or (lambda tipo, valor: None)
+        self._ao_mudar_estado = ao_mudar_estado or (lambda tipo: None)
         self.observer = None; self.handler = None; self.monitorando = False
         self.proximo_numero = 0; self.total_renomeados = 0
         # Protege a numeracao entre monitoramento, lote e scanner
@@ -45,11 +51,14 @@ class AbaDeclaracao(tk.Frame):
         if _p and os.path.isdir(_p): self._atualizar_contador_pasta()
 
     def _build(self):
-        root = tk.Frame(self, bg=T("PANEL"), padx=20, pady=16)
+        root = tk.Frame(self, bg=T("PANEL"), padx=20, pady=14)
         root.pack(fill="both", expand=True)
+        cabecalho_cartao(self, root, self.tipo, self.descricao, self.monitorar_var,
+                         lambda: self._ao_mudar_monitorar(self.tipo, self.monitorar_var.get()))
 
-        # Esquerda
-        left = tk.Frame(root, bg=T("PANEL"))
+        corpo = tk.Frame(root, bg=T("PANEL"))
+        corpo.pack(fill="both", expand=True)
+        left = tk.Frame(corpo, bg=T("PANEL"))
         left.pack(side="left", fill="both", expand=True, padx=(0, 16))
 
         self._lbl(left, "Pasta monitorada")
@@ -58,9 +67,11 @@ class AbaDeclaracao(tk.Frame):
         CampoTexto(rp, self.pasta_var, exemplo="Escolha a pasta onde o scanner salva os arquivos",
                    font=FONT).pack(side="left", fill="x", expand=True, ipady=8, padx=(0, 8))
         Botao(rp, "Procurar", self._escolher_pasta, dica="Escolher pasta  (Ctrl+O)").pack(side="right")
+        Botao(rp, "Abrir", self._abrir_pasta, variante="secundario",
+              dica="Abrir a pasta no Explorer").pack(side="right", padx=(0, 6))
 
         cr = tk.Frame(left, bg=T("PANEL"))
-        cr.pack(fill="x", pady=(4, 12))
+        cr.pack(fill="x", pady=(4, 10))
         tk.Label(cr, text="Arquivos já numerados:", font=FONT_XS,
                  bg=T("PANEL"), fg=T("MUTED")).pack(side="left")
         tk.Label(cr, textvariable=self.count_var, font=F_MONO_B,
@@ -71,143 +82,65 @@ class AbaDeclaracao(tk.Frame):
               dica="Renomeia de uma vez os arquivos da pasta que ainda não seguem o padrão"
               ).pack(side="right")
 
-        tk.Frame(left, bg=T("SEP"), height=1).pack(fill="x", pady=(0, 12))
-
         self._lbl(left, "Próximo número")
         rn = tk.Frame(left, bg=T("PANEL"))
-        rn.pack(fill="x", pady=(4, 12))
+        rn.pack(fill="x", pady=(4, 8))
         self._num_entry = Odometro(rn, self.num_var,
                                    validar=lambda v: re.fullmatch(r"image\d{6}", v) is not None,
                                    dica="Clique para editar. Enter confirma, Esc cancela.")
         self._num_entry.pack(side="left", padx=(0, 10))
         Botao(rn, "Detectar", self._verificar_numeracao, variante="secundario",
               dica="Procura o maior imageNNNNNN da pasta e sugere o seguinte  (F2)").pack(side="left")
-        tk.Label(rn, text="formato: image + 6 dígitos", font=FONT_XS,
-                 bg=T("PANEL"), fg=T("MUTED")).pack(side="left", padx=12)
+        self.lbl_counter = tk.Label(rn, text="", font=FONT_XS, bg=T("PANEL"), fg=T("MUTED"))
+        self.lbl_counter.pack(side="left", padx=12)
 
-        tk.Frame(left, bg=T("SEP"), height=1).pack(fill="x", pady=(0, 12))
-
-        self.btn_var = tk.StringVar(value="Iniciar monitoramento  [F5]")
-        self.btn = Botao(left, comando=self._toggle, tamanho="lg", textvariable=self.btn_var,
-                         largura=200)
-        self.btn.pack(fill="x", pady=(0, 8))
-
+        # Faixa com o ultimo arquivo nomeado; clique abre a visualizacao
         self.lbl_notif = tk.Label(left, text="", font=F_PEQ_B,
                                   bg=T("NOTIF_BG"), fg=T("NOTIF_FG"),
-                                  anchor="center", pady=5)
+                                  anchor="center", pady=4, cursor="hand2")
+        self.lbl_notif.bind("<Button-1>", self._abrir_visualizacao)
 
-        bar = tk.Frame(left, bg=T("CARD"),
-                       highlightbackground=T("BORDER"), highlightthickness=1)
-        bar.pack(fill="x")
-        self._dot = tk.Frame(bar, bg=T("MUTED"), width=4)
-        self._dot.pack(side="left", fill="y")
-        self._resp = anim.Respiracao(self._dot, "bg", T("OK"), anim.misturar(T("OK"), T("CARD"), 0.75))
-        tk.Label(bar, text=espacado("STATUS"), font=F_MINI,
-                 bg=T("CARD"), fg=T("MUTED")).pack(side="left", padx=(10, 6), pady=7)
-        self.lbl_status = tk.Label(bar, text="Parado", font=FONT_SM, bg=T("CARD"), fg=T("SUBTEXT"))
-        self.lbl_status.pack(side="left")
-        self.lbl_counter = tk.Label(bar, text="", font=F_MONO_B,
-                                    bg=T("CARD"), fg=T("OK"))
-        self.lbl_counter.pack(side="right", padx=10)
-
-        # Direita: ultimo arquivo
-        right = tk.Frame(root, bg=T("CARD2"),
-                         highlightbackground=T("BORDER"), highlightthickness=1,
-                         width=self.PW)
-        right.pack(side="right", fill="y")
-        right.pack_propagate(False)
-        tk.Label(right, text=espacado("ÚLTIMO ARQUIVO"), font=F_MINI,
-                 bg=T("CARD2"), fg=T("MUTED")).pack(pady=(10, 4))
-        self._pcv = tk.Canvas(right, width=self.PW-20, height=self.PH,
-                              bg=T("CARD"), highlightthickness=0, cursor="hand2")
-        self._pcv.pack(padx=10)
-        self._pcv.bind("<Button-1>", self._abrir_visualizacao)
-        self._prev_ref = None
-        self._placeholder()
-        self.lbl_pnome = tk.Label(right, text="—", font=F_MONO_XS,
-                                  bg=T("CARD2"), fg=T("MUTED"),
-                                  wraplength=self.PW-16, justify="center")
-        self.lbl_pnome.pack(pady=(6, 4), padx=6)
-        Botao(right, "Ampliar", self._abrir_visualizacao_btn, tamanho="sm",
-              dica="Abrir o último arquivo em tamanho real").pack(fill="x", padx=10, pady=(4, 4))
-        Botao(right, "Abrir pasta", self._abrir_pasta, variante="secundario", tamanho="sm",
-              dica="Abrir a pasta no Explorer").pack(fill="x", padx=10, pady=(0, 10))
 
     def ao_exibir(self):
-        """Chamado quando a aba fica visivel."""
+        """Chamado quando o cartao fica visivel."""
         if self.pasta_valida():
             self._atualizar_contador_pasta()
 
+    def estado(self):
+        """'ativo', 'pausado' (tipo desligado), 'configurar' (sem pasta) ou 'parado'."""
+        if self.monitorando:
+            return "ativo"
+        if not self.pasta_valida():
+            return "configurar"
+        return "pausado" if not self.monitorar_var.get() else "parado"
+
+    def subtitulo(self):
+        if not self.pasta_valida():
+            return "Escolha a pasta"
+        return f"Próx. image{self._numero_atual():06d}"
+
     def _visual_monitorando(self, ativo):
-        if ativo:
-            self.btn_var.set("Parar monitoramento  [F5]")
-            self.btn.configure(variante="perigo")
-            self._resp.iniciar()
-            p = self.pasta_var.get().strip()
-            anim.trocar_texto(self.lbl_status, f"Monitorando  ·  {os.path.basename(p) or p}", T("OK"))
-        else:
-            self.btn_var.set("Iniciar monitoramento  [F5]")
-            self.btn.configure(variante="primario")
-            self._resp.parar()
-            anim.animar_cor(self._dot, "bg", T("MUTED"), 300)
-            anim.trocar_texto(self.lbl_status, "Parado", T("SUBTEXT"))
-            if self.total_renomeados:
-                anim.trocar_texto(self.lbl_counter,
-                                  f"{self.total_renomeados} renomeado(s) na última sessão", T("MUTED"))
+        atualizar_status_cartao(self, self.estado())
+        if not ativo and self.total_renomeados:
+            anim.trocar_texto(self.lbl_counter,
+                              f"{self.total_renomeados} renomeado(s) na última sessão", T("MUTED"))
+        self._ao_mudar_estado(self.tipo)
 
     def _lbl(self, p, t):
         tk.Label(p, text=t, font=F_SECAO,
                  bg=T("PANEL"), fg=T("MUTED"), anchor="w").pack(fill="x", pady=(0, 2))
 
-    def _placeholder(self):
-        W, H = self.PW-20, self.PH
-        self._pcv.delete("all")
-        self._pcv.configure(bg=T("CARD"))
-        self._pcv.create_rectangle(0, 0, W, H, fill=T("CARD"), outline="")
-        self._pcv.create_text(W//2, H//2-10, text="Sem prévia", font=FONT, fill=T("MUTED"))
-        self._pcv.create_text(W//2, H//2+24, text="aguardando…", font=FONT_XS, fill=T("MUTED"))
-
     def flash_notificacao(self, nome, caminho):
         self._ultimo_caminho = caminho
         def _show():
-            self.lbl_notif.configure(text=nome)
-            self.lbl_notif.pack(fill="x", pady=(0, 6), before=self.btn)
+            self.lbl_notif.configure(text=f"{nome}   ·   clique para ver")
+            self.lbl_notif.pack(fill="x", pady=(4, 0))
             anim.realcar(self.lbl_notif, "bg", T("ACCENT"), T("NOTIF_BG"), 700)
             if self._flash_job: self.after_cancel(self._flash_job)
-            self._flash_job = self.after(4000, _hide)
-            threading.Thread(target=self._load_preview, args=(caminho, nome), daemon=True).start()
+            self._flash_job = self.after(8000, _hide)
         def _hide():
             self.lbl_notif.pack_forget(); self._flash_job = None
         self.after(0, _show)
-
-    def _load_preview(self, caminho, nome):
-        W, H = self.PW-20, self.PH
-        img = carregar_thumbnail(caminho, W, H)
-        def _paint():
-            self._pcv.delete("all")
-            self._pcv.configure(bg=T("CARD"))
-            if img:
-                try:
-                    from PIL import ImageTk
-                    photo = ImageTk.PhotoImage(img)
-                    self._prev_ref = photo
-                    iw, ih = img.size
-                    x = (W-iw)//2; y = (H-ih)//2
-                    self._pcv.create_rectangle(0, 0, W, H, fill=T("CARD"), outline="")
-                    self._pcv.create_image(x, y, anchor="nw", image=photo)
-                except Exception:
-                    self._no_prev(W, H, nome)
-            else:
-                self._no_prev(W, H, nome)
-            self.lbl_pnome.configure(text=nome)
-        self.after(0, _paint)
-
-    def _no_prev(self, W, H, nome):
-        ext = os.path.splitext(nome)[1][1:].upper() if "." in nome else "?"
-        self._pcv.create_rectangle(0, 0, W, H, fill=T("CARD"), outline="")
-        self._pcv.create_text(W//2, H//2-14, text="Sem prévia", font=FONT, fill=T("MUTED"))
-        self._pcv.create_text(W//2, H//2+18, text=ext, font=F_ABA, fill=T("SUBTEXT"))
-        self._pcv.create_text(W//2, H//2+36, text="sem visualização", font=FONT_XS, fill=T("MUTED"))
 
     def _abrir_pasta(self):
         p = self.pasta_var.get().strip()
@@ -257,11 +190,19 @@ class AbaDeclaracao(tk.Frame):
             self.count_var.set("—")
 
     def _escolher_pasta(self):
-        p = filedialog.askdirectory(title=f"Selecionar pasta — Declaração de {self.tipo}")
+        p = filedialog.askdirectory(title=f"Pasta de {self.tipo}",
+                                    initialdir=self.pasta_var.get() or None,
+                                    parent=self.winfo_toplevel())
         if not p: return
         self.pasta_var.set(os.path.normpath(p))
         self._verificar_numeracao(silencioso=True)
         self._atualizar_contador_pasta()
+        self._persistir()
+        if self.monitorando:
+            # A pasta mudou: o monitoramento passa a vigiar a pasta nova
+            self._parar()
+            self._iniciar(silencioso=True)
+        self._visual_monitorando(self.monitorando)
 
     def _verificar_numeracao(self, silencioso=False):
         p = self.pasta_var.get().strip()
@@ -281,23 +222,23 @@ class AbaDeclaracao(tk.Frame):
         if self.monitorando: self._parar()
         else:                self._iniciar()
 
-    def _iniciar(self):
+    def _iniciar(self, silencioso=False):
+        """Inicia o monitoramento. Retorna True se iniciou."""
+        if self.monitorando:
+            return True
         p = self.pasta_var.get().strip()
         if not p or not os.path.isdir(p):
-            self.notificar("Pasta não configurada", f"Escolha a pasta de {self.tipo} antes de iniciar.", "erro")
-            return
+            if not silencioso:
+                self.notificar("Pasta não configurada", f"Escolha a pasta de {self.tipo} antes de iniciar.", "erro")
+            return False
         m = re.fullmatch(r"image(\d{6})", self.num_var.get().strip().lower())
         if not m:
             self.notificar("Numeração inválida", "Use image seguido de 6 dígitos, por exemplo image397568.", "erro")
             self._num_entry.realcar(anim.misturar(T("ERR"), T("ENTRY_BG"), 0.55))
-            return
+            return False
+        self._persistir()
         prefs = self.get_prefs()
         self.proximo_numero = int(m.group(1)); self.total_renomeados = 0
-        self.log("── Iniciando ─────────────────────────────────────", "info")
-        self.log(f"   Tipo : Declaração de {self.tipo}", "info")
-        self.log(f"   Pasta: {p}", "info")
-        self.log(f"   A partir de: image{self.proximo_numero:06d}", "info")
-        self.log("──────────────────────────────────────────────────", "info")
         handler = self.handler = RenomeadorHandler(self,
             extensoes=prefs.get("extensoes", EXTENSOES_PADRAO),
             delay=prefs.get("delay", 0.3))
@@ -306,7 +247,7 @@ class AbaDeclaracao(tk.Frame):
         self.observer.start()
         self.monitorando = True
         self._visual_monitorando(True)
-        self.notificar(f"Monitorando {self.tipo}", p, "ok")
+        return True
 
     def _parar(self):
         if self.observer:
@@ -314,7 +255,6 @@ class AbaDeclaracao(tk.Frame):
         self.handler = None
         self.monitorando = False
         self._visual_monitorando(False)
-        self.log("── Monitoramento encerrado ───────────────────────", "info")
         self._atualizar_contador_pasta(); self._persistir()
 
     def _numero_digitado(self):
@@ -370,7 +310,6 @@ class AbaDeclaracao(tk.Frame):
                 self.atualizar_contador()
 
     def registrar_scan(self, caminho):
-        self.log(f"Scan salvo em {self.tipo}: {os.path.basename(caminho)}", "ok")
         self._atualizar_contador_pasta()
         self.flash_notificacao(os.path.basename(caminho), caminho)
 
@@ -380,9 +319,10 @@ class AbaDeclaracao(tk.Frame):
         def _u():
             if self.monitorando:
                 self.lbl_counter.configure(
-                    text=f"{self.total_renomeados} renomeados  ·  próx image{self.proximo_numero:06d}")
+                    text=f"{self.total_renomeados} renomeado(s) nesta sessão")
             self.num_var.set(f"image{self._numero_atual():06d}")
             self._atualizar_contador_pasta()
+            self._ao_mudar_estado(self.tipo)
         self.after(0, _u)
 
     def parar_se_ativo(self):

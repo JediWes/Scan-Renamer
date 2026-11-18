@@ -21,6 +21,7 @@ from . import historico
 from .renomeador import _ignorado, ignorar_temporariamente
 
 PREFIXO = "Procuração"
+TIPO_HISTORICO = "Procurações"   # mesmo id do tipo de documento
 NOME_PUBLICA = "Procuração pública {outorgante}"
 NOME_VEICULO = "Procuração referente ao veículo de placa {placa}"
 NOME_PARTICULAR = "Procuração particular {outorgante}"
@@ -322,6 +323,9 @@ class ProcessadorProcuracoes:
                 r = self.processar(caminho)
             except Exception as e:
                 r = Resultado(original=caminho, erro=str(e))
+                historico.registrar(historico.PROCURACAO, TIPO_HISTORICO, os.path.dirname(caminho),
+                                    os.path.basename(caminho), "", situacao=historico.ERRO,
+                                    detalhe=f"Não foi possível ler: {e}")
             finally:
                 with self._lock:
                     self._pendentes.discard(os.path.normcase(os.path.abspath(caminho)))
@@ -346,9 +350,27 @@ class ProcessadorProcuracoes:
         ignorar_temporariamente(destino, 15)
         os.rename(caminho, destino)
         r.destino = destino
-        historico.registrar(historico.PROCURACAO, "Procuração", pasta,
-                            os.path.basename(caminho), os.path.basename(destino))
+        historico.registrar(historico.PROCURACAO, TIPO_HISTORICO, pasta,
+                            os.path.basename(caminho), os.path.basename(destino),
+                            situacao=historico.REVISAR if r.revisar else historico.OK,
+                            detalhe=descrever(r.analise, r.origem_texto))
         return r
+
+
+def descrever(analise, origem=""):
+    """Resumo do que foi lido, para a lista de atividade."""
+    partes = [{PUBLICA: "Pública", PARTICULAR: "Particular"}.get(analise.tipo, "Tipo não identificado")]
+    if analise.veiculo:
+        partes.append("veículo")
+    if analise.placa:
+        partes.append(f"placa {analise.placa}")
+    if analise.outorgante:
+        partes.append(f"outorgante {analise.outorgante}")
+    if origem:
+        partes.append(f"leitura: {origem}")
+    texto = "  ·  ".join(partes)
+    motivo = analise.motivo()
+    return f"{texto}. {motivo}" if motivo else texto
 
 
 def renomear_manual(caminho, novo_nome):
@@ -363,7 +385,7 @@ def renomear_manual(caminho, novo_nome):
         return caminho
     ignorar_temporariamente(destino, 15)
     os.rename(caminho, destino)
-    historico.registrar(historico.PROCURACAO, "Procuração", pasta,
+    historico.registrar(historico.CORRIGIR, TIPO_HISTORICO, pasta,
                         os.path.basename(caminho), os.path.basename(destino))
     return destino
 

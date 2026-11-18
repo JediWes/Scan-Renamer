@@ -152,15 +152,20 @@ def extrair_texto(caminho, paginas=PAGINAS_MAX):
         if not imagens:
             raise SemOCR("Documento sem paginas.")
         erros = []
+        leu_vazio = None
         for origem, funcao in ((ORIGEM_WINDOWS, _ocr_windows), (ORIGEM_TESSERACT, _ocr_tesseract)):
             try:
                 texto = funcao(imagens)
                 if texto.strip():
                     return texto, origem
+                leu_vazio = leu_vazio or origem
             except SemOCR as e:
                 erros.append(str(e))
             except Exception as e:
                 erros.append(f"{origem}: {e}")
+        if leu_vazio:
+            # O leitor funcionou, mas a pagina nao tem texto legivel: vai para revisao
+            return "", leu_vazio
         raise SemOCR("; ".join(erros) or "Nenhum texto reconhecido.")
     finally:
         shutil.rmtree(pasta_tmp, ignore_errors=True)

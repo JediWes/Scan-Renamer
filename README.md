@@ -2,33 +2,36 @@
 
 Sistema desktop desenvolvido em Python para automatização do fluxo de digitalização e renomeação de documentos em cartório.
 
+## Como o programa é organizado
+
+Uma tela só, organizada por **tipo de documento**:
+
+- **Barra lateral:** Nascimento, Óbito, Natimorto, Procurações e Outros documentos, com o status de cada um (monitorando, parado, pausado ou sem pasta).
+- **Cartão do tipo:** pasta, regra de nome e numeração. Cada tipo pode ser pausado com "Monitorar este tipo".
+- **Monitorar tudo (F5):** um botão no topo liga e desliga o monitoramento de todos os tipos marcados.
+- **Digitalizar (F7):** digitaliza para o tipo selecionado usando o perfil dele (cor, resolução, papel, frente e verso). O perfil é ajustado em "Ajustar" e fica salvo por tipo.
+- **Atividade:** tudo o que foi renomeado, digitalizado ou lido, de todos os tipos, com filtro, "Só revisar", busca, correção de nome com dois cliques e desfazer (Ctrl+Z). Vem do `historico.csv`, então continua disponível ao reabrir o programa.
+
 ## Funcionalidades
 
-- **Renomeador automático** — monitora pastas e renomeia arquivos escaneados no padrão `imageNNNNNN` para declarações de Nascimento, Óbito e Natimorto
-- **Scanner integrado** — controle do Brother DS-940DW via WIA (resolução, cor, frente e verso, várias páginas, presets)
-- **Digitalizar direto para a declaração** — o PDF é salvo na pasta do tipo escolhido já com o próximo `imageNNNNNN`
-- **Papéis maiores que A4** — tamanho de leitura Ofício, Legal ou máximo do scanner, com corte automático da borda que o scanner preenche fora da folha (branca ou preta, nos quatro lados); opção de ajustar ao A4 no PDF (reduz sem cortar, como a impressora)
-- **Procurações nomeadas pelo conteúdo** — lê o documento (texto do PDF ou OCR) e nomeia: pública como `Procuração pública <outorgante>`, particular de veículo como `Procuração referente ao veículo de placa <placa>`, demais particulares como `Procuração particular <outorgante>`; o que não for identificado fica como `Procuração - revisar <data>` para correção com dois cliques
-- **Remoção de versos em branco** — no modo frente e verso, versos vazios são descartados (a frente nunca é removida)
-- **Histórico e desfazer** — toda renomeação e digitalização fica registrada em `historico.csv`; a última renomeação pode ser desfeita (Ctrl+Z)
-- **Visualizador** — preview de imagens e PDFs com zoom
-- **Modo lote** — renomeia arquivos já existentes na pasta
-- **Interface animada** — abas e seletor deslizantes, avisos que entram e saem suavemente, botões com transição de cor, status pulsando durante o monitoramento e barra de atividade durante o scan
-- **Temas** — modo escuro e claro, com tamanho de janela e aba lembrados
-- **Instância única** — abrir o app de novo traz a janela já aberta para frente
+- **Declarações** — arquivos novos na pasta recebem o próximo `imageNNNNNN`; renomeação em lote dos arquivos existentes.
+- **Procurações nomeadas pelo conteúdo** — pública: `Procuração pública <outorgante>`; particular de veículo: `Procuração referente ao veículo de placa <placa>`; demais particulares: `Procuração particular <outorgante>`; o que não for identificado fica como `Procuração - revisar <data>` e aparece destacado na atividade.
+- **Outros documentos** — digitalização avulsa com data e hora no nome ou nome digitado.
+- **Scanner** — Brother DS-940DW via WIA; modo de cor corrigido; papéis maiores que A4 (Ofício, Legal, máximo) com corte da borda preenchida; ajuste ao A4; remoção de versos em branco; o scanner fica livre para outros programas quando não está digitalizando.
+- **Interface animada**, temas claro e escuro, instância única e tamanho de janela lembrado.
 
 ## Atalhos
 
 | Tecla | Ação |
 |---|---|
-| F5 | Iniciar / parar monitoramento |
-| F7 | Digitalizar |
-| F2 | Verificar numeração da pasta |
-| Ctrl+Z | Desfazer última renomeação |
-| Ctrl+H | Histórico |
-| Ctrl+O | Escolher pasta |
+| F5 | Ligar / desligar o monitoramento geral |
+| F7 | Digitalizar para o tipo selecionado |
+| Ctrl+1 a Ctrl+5 | Selecionar o tipo de documento |
+| F2 | Detectar a numeração da pasta |
+| Ctrl+O | Escolher a pasta do tipo selecionado |
+| Ctrl+F | Buscar na atividade |
+| Ctrl+Z | Desfazer a última renomeação |
 | Ctrl+, | Configurações |
-| Ctrl+L | Limpar log |
 | F1 | Lista de atalhos |
 
 ## Estrutura
@@ -36,20 +39,21 @@ Sistema desktop desenvolvido em Python para automatização do fluxo de digitali
 ```
 main.py                  ponto de entrada (instância única)
 cartorio/
-  constantes.py          versão, tipos de declaração, extensões
-  tema.py                cores, fontes, logo e estilo ttk
-  config.py              configurações, preferências e presets
-  arquivos.py            numeração imageNNNNNN e miniaturas
-  scanner.py             WIA via sessão PowerShell, modo de cor, páginas em branco, PDF
-  renomeador.py          monitoramento de pasta (watchdog)
-  historico.py           registro em CSV e desfazer
-  ocr.py                 leitura de texto (PDF, OCR do Windows, Tesseract)
+  tipos.py               tipos de documento, perfil de digitalização e pausa por tipo
+  historico.py           registro em CSV (fonte da atividade), corrigir e desfazer
   procuracao.py          classificação e nome das procurações, fila e monitoramento
-  instancia.py           instância única
-  logo_data.py           logo embutida
-  ui/                    janelas e abas (Tkinter)
-    anim.py              motor de animação (curvas, cores, transições)
-    widgets.py           botão, abas, seletor, avisos, dicas, barra de atividade
+  ocr.py                 leitura de texto (PDF, OCR do Windows, Tesseract)
+  scanner.py             WIA via PowerShell, modo de cor, papel, bordas, PDF
+  renomeador.py          numeração imageNNNNNN pelo monitoramento de pasta
+  config.py, arquivos.py, tema.py, constantes.py, instancia.py, logo_data.py
+  ui/
+    app.py               janela principal e monitoramento geral
+    barra_tipos.py       barra lateral de tipos
+    aba_declaracao.py    cartão das declarações
+    aba_procuracao.py    cartões de Procurações e Outros documentos
+    digitalizar.py       painel Digitalizar e janela de perfil
+    atividade.py         lista de atividade
+    anim.py, widgets.py  animação e componentes
 assets/                  logo vetorizada (SVG e PNG) e fontes
 ```
 
