@@ -68,9 +68,24 @@ def _imagens(caminho, paginas, pasta_tmp):
 _SCRIPT_OCR_WINDOWS = r"""
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]
-$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
-$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType=WindowsRuntime]
+# Tipos do Windows Runtime usados abaixo. Cada um carregado separadamente:
+# o nome do "assembly" de alguns tipos varia entre versoes do Windows.
+try { $null = [Windows.Foundation.IAsyncOperation`1, Windows.Foundation, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Storage.FileAccessMode, Windows.Storage, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Storage.Streams.IRandomAccessStream, Windows.Storage.Streams, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Graphics.Imaging.BitmapPixelFormat, Windows.Graphics, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Graphics.Imaging.BitmapAlphaMode, Windows.Graphics, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Media.Ocr.OcrEngine, Windows.Media, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Media.Ocr.OcrResult, Windows.Media, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Globalization.Language, Windows.Globalization, ContentType=WindowsRuntime] } catch {}
+try { $null = [Windows.Globalization.Language, Windows.Foundation, ContentType=WindowsRuntime] } catch {}
+
 $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
     $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
     $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
@@ -79,15 +94,28 @@ function Aguardar($op, $tipo) {
     $t.Wait(-1) | Out-Null
     $t.Result
 }
-$motor = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language 'pt-BR'))
-if ($null -eq $motor) { $motor = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
-if ($null -eq $motor) { throw 'OCR do Windows indisponivel (instale o idioma Portugues).' }
+
+# Motor de OCR: portugues do Brasil; se nao der, os idiomas do usuario no Windows
+$motor = $null
+try {
+    $idioma = New-Object Windows.Globalization.Language 'pt-BR'
+    $motor = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($idioma)
+} catch {}
+if ($null -eq $motor) {
+    try { $motor = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() } catch {}
+}
+if ($null -eq $motor) {
+    throw 'OCR do Windows indisponivel. Instale o idioma Portugues (Brasil) em Configuracoes > Hora e idioma > Idioma.'
+}
+
 $saida = @()
 foreach ($caminho in @(__ARQUIVOS__)) {
     $arq = Aguardar ([Windows.Storage.StorageFile]::GetFileFromPathAsync($caminho)) ([Windows.Storage.StorageFile])
     $fluxo = Aguardar ($arq.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
     $dec = Aguardar ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($fluxo)) ([Windows.Graphics.Imaging.BitmapDecoder])
-    $bmp = Aguardar ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    # Bgra8 e um dos formatos que o OCR sempre aceita
+    $bmp = Aguardar ($dec.GetSoftwareBitmapAsync([Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8,
+                     [Windows.Graphics.Imaging.BitmapAlphaMode]::Premultiplied)) ([Windows.Graphics.Imaging.SoftwareBitmap])
     $res = Aguardar ($motor.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
     foreach ($linha in $res.Lines) { $saida += $linha.Text }
     $fluxo.Dispose()
@@ -103,7 +131,8 @@ def _ocr_windows(imagens):
     lista = ", ".join("'" + p.replace("'", "''") + "'" for p in imagens)
     out, err = _ps(_SCRIPT_OCR_WINDOWS.replace("__ARQUIVOS__", lista), timeout=180)
     if err and not out:
-        raise SemOCR(err.strip().splitlines()[-1] if err.strip() else "Falha no OCR do Windows.")
+        ultima = err.strip().splitlines()[-1] if err.strip() else "falha desconhecida"
+        raise SemOCR(f"OCR do Windows: {ultima}")
     return out
 
 
@@ -123,7 +152,7 @@ def _executavel_tesseract():
 def _ocr_tesseract(imagens):
     exe = _executavel_tesseract()
     if not exe:
-        raise SemOCR("Tesseract nao instalado.")
+        raise SemOCR("Tesseract (opcional) não instalado")
     extra = {}
     if os.name == "nt":
         extra["creationflags"] = subprocess.CREATE_NO_WINDOW
@@ -167,5 +196,38 @@ def extrair_texto(caminho, paginas=PAGINAS_MAX):
             # O leitor funcionou, mas a pagina nao tem texto legivel: vai para revisao
             return "", leu_vazio
         raise SemOCR("; ".join(erros) or "Nenhum texto reconhecido.")
+    finally:
+        shutil.rmtree(pasta_tmp, ignore_errors=True)
+
+
+TEXTO_TESTE = "PROCURAÇÃO PÚBLICA TESTE DE LEITURA 2026"
+
+
+def testar_leitura():
+    """
+    Gera uma imagem com um texto conhecido e tenta le-la pelos mesmos meios
+    usados nas procuracoes. Retorna (ok, origem, mensagem).
+    """
+    from PIL import Image, ImageDraw, ImageFont
+    pasta_tmp = tempfile.mkdtemp(prefix="ocr_teste_")
+    try:
+        try:
+            from .config import BASE_DIR
+            fonte = ImageFont.truetype(os.path.join(BASE_DIR, "assets", "fonts",
+                                                    "IBMPlexSans-SemiBold.ttf"), 64)
+        except OSError:
+            fonte = ImageFont.load_default()
+        img = Image.new("L", (2000, 400), 250)
+        ImageDraw.Draw(img).text((80, 150), TEXTO_TESTE, font=fonte, fill=20)
+        caminho = os.path.join(pasta_tmp, "teste.png")
+        img.save(caminho)
+        try:
+            texto, origem = extrair_texto(caminho, paginas=1)
+        except SemOCR as e:
+            return False, "", str(e)
+        lido = " ".join(texto.split())
+        if "TESTE" in lido.upper() and "LEITURA" in lido.upper():
+            return True, origem, f"Leitura funcionando ({origem})."
+        return False, origem, f"{origem} respondeu, mas leu: “{lido[:80] or 'nada'}”."
     finally:
         shutil.rmtree(pasta_tmp, ignore_errors=True)

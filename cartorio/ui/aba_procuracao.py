@@ -66,6 +66,9 @@ class CartaoProcuracao(tk.Frame):
                  fg=T("OK")).pack(side="left", padx=5)
         Botao(lf, "Abrir pasta", lambda: _abrir(self.controle.pasta, self.notificar),
               variante="fantasma", tamanho="sm").pack(side="right")
+        Botao(lf, "Testar leitura", self.testar_leitura, variante="fantasma", tamanho="sm",
+              dica="Confere se o computador consegue ler o texto dos documentos (OCR)"
+              ).pack(side="right", padx=(0, 4))
         Botao(lf, "Nomear arquivos da pasta", self.processar_pendentes, variante="secundario",
               tamanho="sm", dica="Lê e nomeia agora os arquivos que já estão na pasta"
               ).pack(side="right", padx=(0, 6))
@@ -171,6 +174,29 @@ class CartaoProcuracao(tk.Frame):
         if estava:
             self.iniciar(silencioso=True)
         self.atualizar()
+
+    def testar_leitura(self):
+        """Roda o teste de OCR em segundo plano e mostra o resultado."""
+        import threading
+        from ..ocr import testar_leitura
+        self._atividade.iniciar()
+        anim.trocar_texto(self._leitura, "Testando a leitura de texto…", T("WARN"), 200)
+
+        def _rodar():
+            ok, origem, msg = testar_leitura()
+
+            def _ui():
+                self._atividade.parar()
+                anim.trocar_texto(self._leitura, msg, T("OK") if ok else T("ERR"), 200)
+                if ok:
+                    self.notificar("Leitura de texto funcionando", msg, "ok")
+                else:
+                    self.notificar("A leitura de texto não funcionou", msg, "erro", duracao_ms=10000)
+            try:
+                self.after(0, _ui)
+            except (RuntimeError, tk.TclError):
+                pass
+        threading.Thread(target=_rodar, daemon=True).start()
 
     def processar_pendentes(self):
         p = self.pasta_var.get().strip()

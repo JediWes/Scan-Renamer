@@ -112,7 +112,8 @@ class ListaAtividade(tk.Frame):
         acao = ln.get("acao")
         if acao in (historico.CORRIGIR, historico.DESFAZER):
             for anterior in reversed(self._registros):
-                if anterior.get("pasta") == ln.get("pasta") and anterior.get("para") == ln.get("de") \
+                arquivo = anterior.get("para") or anterior.get("de")   # erro: ficou o original
+                if anterior.get("pasta") == ln.get("pasta") and arquivo == ln.get("de") \
                         and id(anterior) not in self._resolvidos:
                     self._resolvidos[id(anterior)] = ROTULO_ACAO[acao]
                     break
@@ -203,9 +204,21 @@ class ListaAtividade(tk.Frame):
         return self._por_iid.get(sel[0]) if sel else None
 
     def _caminho(self, ln):
-        if not ln or not ln.get("para"):
+        """
+        Arquivo da linha: o novo nome; se nao houve renomeacao (ex.: erro de
+        leitura), o arquivo original, que continua na pasta com o nome de antes.
+        """
+        if not ln:
             return None
-        return os.path.join(ln.get("pasta", ""), ln["para"])
+        pasta = ln.get("pasta", "")
+        candidatos = [ln.get("para")]
+        if ln.get("acao") != historico.SCANNER:
+            candidatos.append(ln.get("de"))
+        candidatos = [os.path.join(pasta, c) for c in candidatos if c]
+        for c in candidatos:
+            if os.path.exists(c):
+                return c
+        return candidatos[0] if candidatos else None
 
     def _mostrar_detalhe(self):
         ln = self._selecionado()
@@ -218,13 +231,16 @@ class ListaAtividade(tk.Frame):
         texto = "   ·   ".join(p for p in partes if p)
         if situacao == "Revisar":
             texto += "\nDê dois cliques na linha para corrigir o nome."
+        elif situacao == "Erro":
+            texto += ("\nO arquivo ficou com o nome original. Dê dois cliques para nomeá-lo à mão, "
+                      "ou use “Nomear arquivos da pasta” para tentar ler de novo.")
         cor = T("WARN") if tag == historico.REVISAR else (T("ERR") if tag == historico.ERRO
                                                           else T("SUBTEXT"))
         anim.trocar_texto(self._detalhe, texto, cor, 200)
 
     def _duplo_clique(self, _):
         ln = self._selecionado()
-        if ln and self._situacao(ln)[0] == "Revisar":
+        if ln and self._situacao(ln)[0] in ("Revisar", "Erro"):
             self._corrigir()
         else:
             self._abrir_arquivo()
@@ -236,10 +252,14 @@ class ListaAtividade(tk.Frame):
             self.notificar("Selecione um arquivo", "Escolha uma linha da lista.", "info")
             return
         if not os.path.exists(caminho):
-            self.notificar("Arquivo não encontrado", f"{ln['para']} não está mais na pasta.", "erro")
+            self.notificar("Arquivo não encontrado",
+                           f"{os.path.basename(caminho)} não está mais em {os.path.dirname(caminho)}.",
+                           "erro")
             return
-        atual = os.path.splitext(ln["para"])[0]
-        sugestao = "Procuração " if self._situacao(ln)[0] == "Revisar" else atual
+        atual = os.path.splitext(os.path.basename(caminho))[0]
+        situacao = self._situacao(ln)[0]
+        sugestao = "Procuração " if situacao in ("Revisar", "Erro") and ln.get("tipo") == "Procurações" \
+            else atual
         novo = simpledialog.askstring("Corrigir nome", "Novo nome do arquivo (sem extensão):",
                                       initialvalue=sugestao, parent=self.winfo_toplevel())
         if not novo or not novo.strip() or novo.strip() == atual:
