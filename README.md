@@ -66,6 +66,18 @@ O texto é lido no próprio computador, sem enviar nada para a internet:
 2. PDF escaneado ou imagem: OCR do Windows 10/11 (já vem no sistema). Requer o idioma Português (Brasil) instalado em Configurações > Hora e idioma > Idioma.
 3. Se o Tesseract estiver instalado (com o idioma `por`), é usado como reserva.
 
+### Como a procuração é classificada
+
+Cada documento soma pontos de indícios; o resultado e os principais indícios aparecem no detalhe da atividade.
+
+- **Pública:** "escritura pública", "Saibam quantos", "traslado", "certifico", livro e folha, "perante mim", "compareceu", "me foi dito", "lidos e achados conforme", "dou fé", cabeçalho do tabelionato no topo da folha e papel de segurança (fundo com desenho de fundo, detectado pela textura da folha).
+- **Particular:** "instrumento particular", "procuração particular", "ad judicia", texto em primeira pessoa ("Eu, ...", "nomeio e constituo", "meu procurador"), linhas para assinatura.
+- **Carimbo de reconhecimento de firma:** o carimbo do tabelionato numa particular é separado do corpo do texto, para que o nome do cartório e seus dizeres não transformem a particular em pública.
+- **Negações:** "revoga a procuração particular anterior" e semelhantes não contam como particular.
+- **Placa:** formatos antigo (ABC-1234) e Mercosul (ABC1D23), com correção de letras e números trocados pelo OCR (O/0, I/1, S/5, B/8). Ganha pontos o que vem logo após "placa" ou perto de "veículo", "chassi", "Renavam", "marca/modelo"; é descartado o que vem após CPF, CEP, lei, provimento, processo, livro, folha, selo etc.
+- **Mais de uma placa:** `Procuração referente aos veículos de placas ABC1234 e DEF5G67`.
+- **Procuração de veículo sem placa legível:** vai para `Procuração - revisar <data>`, em vez de usar o nome do outorgante.
+
 ## Tipografia e abertura
 
 - Fontes **IBM Plex Sans** e **IBM Plex Mono** em `assets/fonts` (licença SIL OFL 1.1, em `assets/fonts/OFL.txt`). São carregadas apenas pelo app, sem instalar nada no Windows; se faltarem, o app usa Segoe UI e Consolas.
