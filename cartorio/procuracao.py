@@ -15,10 +15,8 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 
-from watchdog.events import FileSystemEventHandler
-
 from . import historico
-from .renomeador import _ignorado, ignorar_temporariamente
+from .renomeador import ignorar_temporariamente
 
 PREFIXO = "Procuração"
 TIPO_HISTORICO = "Procurações"   # mesmo id do tipo de documento
@@ -390,33 +388,6 @@ def renomear_manual(caminho, novo_nome):
     return destino
 
 
-class MonitorProcuracoes(FileSystemEventHandler):
-    """Envia para o processador os arquivos novos da pasta de procuracoes."""
-
-    def __init__(self, processador, atraso=0.5):
-        super().__init__()
-        self.processador = processador
-        self.atraso = atraso
-
-    def _tratar(self, caminho):
-        nome = os.path.basename(caminho)
-        if nome.startswith(("~", ".")) or ja_nomeado(caminho):
-            return
-        if os.path.splitext(nome)[1].lower() not in EXTENSOES or _ignorado(caminho):
-            return
-        time.sleep(self.atraso)
-        if not _ignorado(caminho):
-            self.processador.enfileirar(caminho)
-
-    def on_created(self, event):
-        if not event.is_directory:
-            self._tratar(event.src_path)
-
-    def on_moved(self, event):
-        if not event.is_directory:
-            self._tratar(event.dest_path)
-
-
 def pendentes_na_pasta(pasta):
     """Arquivos da pasta que ainda nao seguem o padrao de nome."""
     try:
@@ -430,7 +401,7 @@ def pendentes_na_pasta(pasta):
 class ControleProcuracoes:
     """
     Estado das procuracoes que sobrevive a reconstrucao da interface:
-    pasta, monitoramento da pasta e fila de processamento.
+    pasta e fila de processamento.
     """
     SECAO = "_procuracoes"
 
@@ -439,11 +410,6 @@ class ControleProcuracoes:
         self.processador = ProcessadorProcuracoes(ao_resultado, extrair)
         cfg = carregar_secao(self.SECAO)
         self.pasta = cfg.get("pasta", "") if os.path.isdir(cfg.get("pasta", "")) else ""
-        self.observer = None
-
-    @property
-    def monitorando(self):
-        return self.observer is not None
 
     @property
     def ocupado(self):
@@ -455,31 +421,8 @@ class ControleProcuracoes:
 
     def definir_pasta(self, pasta):
         from .config import salvar_secao
-        if self.monitorando and os.path.normcase(pasta) != os.path.normcase(self.pasta):
-            self.parar()
         self.pasta = pasta
         salvar_secao(self.SECAO, {"pasta": pasta})
-
-    def iniciar(self):
-        pasta = self.pasta_valida()
-        if not pasta:
-            raise ValueError("Escolha a pasta das procurações.")
-        if self.monitorando:
-            return
-        try:
-            from watchdog.observers.winapi import WindowsApiObserver as Observer
-        except (ImportError, AttributeError, OSError):
-            from watchdog.observers import Observer
-        obs = Observer()
-        obs.schedule(MonitorProcuracoes(self.processador), pasta, recursive=False)
-        obs.start()
-        self.observer = obs
-
-    def parar(self):
-        obs, self.observer = self.observer, None
-        if obs:
-            obs.stop()
-            obs.join(timeout=5)
 
     def processar_pendentes(self):
         """Envia para a fila os arquivos da pasta que ainda nao foram nomeados."""

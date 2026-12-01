@@ -41,8 +41,7 @@ def _estado_inicial():
     ultimo = carregar_presets().get(PRESET_ULTIMO, {}) or {}
     perfil = dict(PERFIL_PADRAO)
     perfil.update({k: ultimo[k] for k in CAMPOS_PERFIL if k in ultimo})
-    estado = {tid: {"monitorar": True, "perfil": dict(perfil)} for tid in IDS}
-    estado[OUTROS]["monitorar"] = False
+    estado = {tid: {"perfil": dict(perfil)} for tid in IDS}
     estado[OUTROS]["pasta"] = ultimo.get("pasta", "") if not ultimo.get("destino") else ""
     return estado
 
@@ -54,7 +53,7 @@ def carregar():
         salvar_secao(SECAO, estado)
     for tid in IDS:
         item = estado.setdefault(tid, {})
-        item.setdefault("monitorar", tid != OUTROS)
+        item.pop("monitorar", None)
         perfil = dict(PERFIL_PADRAO)
         perfil.update({k: v for k, v in (item.get("perfil") or {}).items() if k in PERFIL_PADRAO})
         item["perfil"] = perfil
@@ -62,7 +61,7 @@ def carregar():
 
 
 class Tipos:
-    """Acesso ao estado persistido dos tipos (perfil, monitorar, pasta de Outros)."""
+    """Acesso ao estado persistido dos tipos (perfil e pasta de Outros)."""
 
     def __init__(self):
         self.estado = carregar()
@@ -76,13 +75,6 @@ class Tipos:
     def definir_perfil(self, tid, perfil):
         atual = self.estado[tid]["perfil"]
         atual.update({k: v for k, v in perfil.items() if k in PERFIL_PADRAO})
-        self.salvar()
-
-    def monitorar(self, tid):
-        return bool(self.estado[tid].get("monitorar", True)) and POR_ID[tid]["regra"] != MANUAL
-
-    def definir_monitorar(self, tid, valor):
-        self.estado[tid]["monitorar"] = bool(valor)
         self.salvar()
 
     def pasta_outros(self):

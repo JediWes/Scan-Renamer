@@ -16,12 +16,8 @@ class BarraTipos(tk.Frame):
         self._ao_selecionar = ao_selecionar
         self._itens = {}
         self._atual = None
-        # Resumo do monitoramento geral (preenchido pela janela principal)
-        self._resumo = tk.Label(self, text="", font=FONT_XS, bg=T("SIDEBAR"), fg=T("MUTED"),
-                                anchor="w", justify="left")
-        self._resumo.pack(fill="x", padx=18, pady=(14, 0))
         tk.Label(self, text="Tipos de documento", font=F_SECAO, bg=T("SIDEBAR"), fg=T("MUTED"),
-                 anchor="w").pack(fill="x", padx=18, pady=(10, 8))
+                 anchor="w").pack(fill="x", padx=18, pady=(16, 8))
         self._lista = tk.Frame(self, bg=T("SIDEBAR"))
         self._lista.pack(fill="x")
         self._ind = tk.Frame(self._lista, bg=T("ACCENT"), width=3)
@@ -103,15 +99,11 @@ class BarraTipos(tk.Frame):
         item = self._itens.get(tid)
         if not item:
             return
-        _, cor, pulsar = TEXTO_ESTADO.get(estado, TEXTO_ESTADO["parado"])
+        _, cor, pulsar = TEXTO_ESTADO.get(estado, TEXTO_ESTADO["pronto"])
         item["ponto"].definir(T(cor), pulsar)
         if item["sub"].cget("text") != subtitulo:
             anim.trocar_texto(item["sub"], subtitulo,
                               T("WARN") if estado == "configurar" else T("MUTED"), 220)
-
-    def definir_resumo(self, texto, cor):
-        if self._resumo.cget("text") != texto:
-            anim.trocar_texto(self._resumo, texto, cor, 240)
 
     @property
     def atual(self):

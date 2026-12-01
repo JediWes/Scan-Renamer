@@ -114,13 +114,6 @@ if errorlevel 1 (
 )
 echo         OK.
 
-echo   [4b] watchdog (monitoramento de pasta)...
-python -m pip install watchdog --quiet --no-warn-script-location
-if errorlevel 1 (
-    python -m pip install watchdog
-)
-echo         OK.
-
 echo   [4c] pypdfium2 (leitura de PDF)...
 python -m pip install pypdfium2 --quiet --no-warn-script-location
 if errorlevel 1 (
@@ -175,7 +168,6 @@ echo   Verificando instalacao...
 echo  ====================================================
 echo.
 python -c "import PIL; print('  Pillow:    ' + PIL.__version__)"
-python -c "import watchdog; print('  watchdog:  OK')"
 python -c "import pypdfium2; print('  pypdfium2: OK')"
 python -c "import tkinter; print('  tkinter:   OK')"
 echo.

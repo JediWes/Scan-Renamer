@@ -26,14 +26,11 @@ def _abrir(pasta, notificar):
 
 
 class CartaoProcuracao(tk.Frame):
-    def __init__(self, pai, controle, notificar, descricao="", monitorar=True,
-                 ao_mudar_monitorar=None, ao_mudar_estado=None):
+    def __init__(self, pai, controle, notificar, descricao="", ao_mudar_estado=None):
         super().__init__(pai, bg=T("PANEL"))
         self.tipo = "Procurações"
         self.controle = controle
         self.notificar = notificar
-        self.monitorar_var = tk.BooleanVar(value=monitorar)
-        self._ao_mudar_monitorar = ao_mudar_monitorar or (lambda t, v: None)
         self._ao_mudar_estado = ao_mudar_estado or (lambda t: None)
         self.pasta_var = tk.StringVar(value=controle.pasta)
         self.pend_var = tk.StringVar(value="—")
@@ -44,8 +41,7 @@ class CartaoProcuracao(tk.Frame):
     def _build(self, descricao):
         root = tk.Frame(self, bg=T("PANEL"), padx=20, pady=14)
         root.pack(fill="both", expand=True)
-        cabecalho_cartao(self, root, self.tipo, descricao, self.monitorar_var,
-                         lambda: self._ao_mudar_monitorar(self.tipo, self.monitorar_var.get()))
+        cabecalho_cartao(self, root, self.tipo, descricao)
         corpo = tk.Frame(root, bg=T("PANEL"))
         corpo.pack(fill="both", expand=True)
 
@@ -98,11 +94,9 @@ class CartaoProcuracao(tk.Frame):
     # Estado
 
     def estado(self):
-        if self.controle.monitorando:
-            return "ativo"
         if not self.controle.pasta_valida():
             return "configurar"
-        return "pausado" if not self.monitorar_var.get() else "parado"
+        return "lendo" if self.controle.ocupado else "pronto"
 
     def subtitulo(self):
         if not self.controle.pasta_valida():
@@ -138,29 +132,6 @@ class CartaoProcuracao(tk.Frame):
         atualizar_status_cartao(self, self.estado())
         self._ao_mudar_estado(self.tipo)
 
-    def iniciar(self, silencioso=False):
-        if self.controle.monitorando:
-            return True
-        if not self.controle.pasta_valida():
-            if not silencioso:
-                self.notificar("Pasta não configurada", "Escolha a pasta das procurações.", "aviso")
-            return False
-        try:
-            self.controle.iniciar()
-        except Exception as e:
-            self.notificar("Não foi possível monitorar procurações", str(e), "erro")
-            return False
-        self.atualizar()
-        return True
-
-    def parar(self):
-        self.controle.parar()
-        self.atualizar()
-
-    @property
-    def monitorando(self):
-        return self.controle.monitorando
-
     def _escolher_pasta(self):
         p = filedialog.askdirectory(title="Pasta das procurações",
                                     initialdir=self.pasta_var.get() or None,
@@ -169,10 +140,7 @@ class CartaoProcuracao(tk.Frame):
             return
         p = os.path.normpath(p)
         self.pasta_var.set(p)
-        estava = self.controle.monitorando
         self.controle.definir_pasta(p)
-        if estava:
-            self.iniciar(silencioso=True)
         self.atualizar()
 
     def testar_leitura(self):
@@ -222,7 +190,6 @@ class CartaoOutros(tk.Frame):
         self.tipo = "Outros documentos"
         self.tipos = tipos
         self.notificar = notificar
-        self.monitorando = False
         self._ao_mudar_estado = ao_mudar_estado or (lambda t: None)
         self.pasta_var = tk.StringVar(value=tipos.pasta_outros())
         root = tk.Frame(self, bg=T("PANEL"), padx=20, pady=14)
@@ -247,7 +214,7 @@ class CartaoOutros(tk.Frame):
         self.atualizar()
 
     def estado(self):
-        return "manual" if self.pasta_valida() else "configurar"
+        return "pronto" if self.pasta_valida() else "configurar"
 
     def subtitulo(self):
         return "Nome manual" if self.pasta_valida() else "Escolha a pasta"

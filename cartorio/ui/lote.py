@@ -23,6 +23,7 @@ class JanelaLote(tk.Toplevel):
         self.grab_set()
         self.resizable(True, True)
         self.tipo      = tipo
+        self._raiz     = master._root()
         self.pasta     = pasta
         self.extensoes = extensoes
         self.num_inicio = proximo_numero
@@ -85,10 +86,13 @@ class JanelaLote(tk.Toplevel):
         self._prog_bar = self._prog_canvas.create_rectangle(0, 0, 0, 18,
                                                              fill=T("ACCENT"), width=0)
         def _update_prog(*_):
-            self._prog_canvas.update_idletasks()
-            w = self._prog_canvas.winfo_width() or 1
-            pct = self.prog_var.get() / 100
-            self._prog_canvas.coords(self._prog_bar, 0, 0, int(w * pct), 18)
+            try:
+                self._prog_canvas.update_idletasks()
+                w = self._prog_canvas.winfo_width() or 1
+                pct = self.prog_var.get() / 100
+                self._prog_canvas.coords(self._prog_bar, 0, 0, int(w * pct), 18)
+            except tk.TclError:
+                pass   # janela fechada durante o lote
         self.prog_var.trace_add("write", _update_prog)
         self.lbl_prog = tk.Label(body, text="", font=FONT_XS,
                                   bg=T("BG"), fg=T("MUTED"))
@@ -146,24 +150,31 @@ class JanelaLote(tk.Toplevel):
                 historico.registrar(historico.LOTE, self.tipo, self.pasta, nome, novo)
                 renomeados += 1; numero += 1
                 pct = int((i + 1) / total * 100)
-                self.after(0, lambda p=pct, n=novo, o=nome:
+                self._raiz.after(0, lambda p=pct, n=novo, o=nome:
                            self._upd(p, f"{o}  →  {n}"))
             except Exception as e:
                 erros += 1
-                self.after(0, lambda err=str(e): self._upd(None, f"Erro: {err}"))
+                self._raiz.after(0, lambda err=str(e): self._upd(None, f"Erro: {err}"))
             time.sleep(0.01)
 
         def _fim():
-            self.prog_var.set(100)
-            self.lbl_prog.configure(
-                text=f"Concluído: {renomeados} renomeados, {erros} erros",
-                fg=T("OK") if erros == 0 else T("WARN"))
-            self.btn_exec.configure(state="disabled", text="Concluído")
+            # A numeracao e atualizada mesmo se a janela ja tiver sido fechada
             self.callback(numero)
-        self.after(0, _fim)
+            try:
+                self.prog_var.set(100)
+                self.lbl_prog.configure(
+                    text=f"Concluído: {renomeados} renomeados, {erros} erros",
+                    fg=T("OK") if erros == 0 else T("WARN"))
+                self.btn_exec.configure(state="disabled", text="Concluído")
+            except tk.TclError:
+                pass
+        self._raiz.after(0, _fim)
 
     def _upd(self, pct, msg):
-        if pct is not None: self.prog_var.set(pct)
-        self.lbl_prog.configure(text=msg)
-        self.listbox.insert("end", f"  {msg}")
-        self.listbox.see("end")
+        try:
+            if pct is not None: self.prog_var.set(pct)
+            self.lbl_prog.configure(text=msg)
+            self.listbox.insert("end", f"  {msg}")
+            self.listbox.see("end")
+        except tk.TclError:
+            pass   # janela fechada durante o lote

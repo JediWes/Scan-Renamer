@@ -6,15 +6,14 @@ Sistema desktop desenvolvido em Python para automatização do fluxo de digitali
 
 Uma tela só, organizada por **tipo de documento**:
 
-- **Barra lateral:** Nascimento, Óbito, Natimorto, Procurações e Outros documentos, com o status de cada um (monitorando, parado, pausado ou sem pasta).
-- **Cartão do tipo:** pasta, regra de nome e numeração. Cada tipo pode ser pausado com "Monitorar este tipo".
-- **Monitorar tudo (F5):** um botão no topo liga e desliga o monitoramento de todos os tipos marcados.
+- **Barra lateral:** Nascimento, Óbito, Natimorto, Procurações e Outros documentos, com o status de cada um (pronto ou sem pasta) e o próximo número.
+- **Cartão do tipo:** pasta, regra de nome e numeração.
 - **Digitalizar (F7):** digitaliza para o tipo selecionado usando o perfil dele (cor, resolução, papel, frente e verso). O perfil é ajustado em "Ajustar" e fica salvo por tipo.
 - **Atividade:** tudo o que foi renomeado, digitalizado ou lido, de todos os tipos, com filtro, "Só revisar", busca, correção de nome com dois cliques e desfazer (Ctrl+Z). Vem do `historico.csv`, então continua disponível ao reabrir o programa.
 
 ## Funcionalidades
 
-- **Declarações** — arquivos novos na pasta recebem o próximo `imageNNNNNN`; renomeação em lote dos arquivos existentes.
+- **Declarações** — cada digitalização recebe o próximo `imageNNNNNN`; renomeação em lote dos arquivos que já estão na pasta; descarte de escaneamento errado com retorno da numeração.
 - **Procurações nomeadas pelo conteúdo** — pública: `Procuração pública <outorgante>`; particular de veículo: `Procuração referente ao veículo de placa <placa>`; demais particulares: `Procuração particular <outorgante>`; o que não for identificado fica como `Procuração - revisar <data>` e aparece destacado na atividade.
 - **Outros documentos** — digitalização avulsa com data e hora no nome ou nome digitado.
 - **Scanner** — Brother DS-940DW via WIA; modo de cor corrigido; papéis maiores que A4 (Ofício, Legal, máximo) com corte da borda preenchida; ajuste ao A4; remoção de versos em branco; o scanner fica livre para outros programas quando não está digitalizando.
@@ -24,7 +23,6 @@ Uma tela só, organizada por **tipo de documento**:
 
 | Tecla | Ação |
 |---|---|
-| F5 | Ligar / desligar o monitoramento geral |
 | F7 | Digitalizar para o tipo selecionado |
 | Ctrl+1 a Ctrl+5 | Selecionar o tipo de documento |
 | F2 | Detectar a numeração da pasta |
@@ -42,13 +40,13 @@ main.py                  ponto de entrada (instância única)
 cartorio/
   tipos.py               tipos de documento, perfil de digitalização e pausa por tipo
   historico.py           registro em CSV (fonte da atividade), corrigir e desfazer
-  procuracao.py          classificação e nome das procurações, fila e monitoramento
+  procuracao.py          classificação e nome das procurações e fila de leitura
   ocr.py                 leitura de texto (PDF, OCR do Windows, Tesseract)
   scanner.py             WIA via PowerShell, modo de cor, papel, bordas, PDF
-  renomeador.py          numeração imageNNNNNN pelo monitoramento de pasta
+  renomeador.py          caminhos ignorados temporariamente (desfazer e descartar)
   config.py, arquivos.py, tema.py, constantes.py, instancia.py, logo_data.py
   ui/
-    app.py               janela principal e monitoramento geral
+    app.py               janela principal
     barra_tipos.py       barra lateral de tipos
     aba_declaracao.py    cartão das declarações
     aba_procuracao.py    cartões de Procurações e Outros documentos
@@ -90,7 +88,7 @@ Execute `instalar_cartorio.bat` para instalar o Python e todas as dependências 
 Ou instale manualmente:
 
 ```bash
-pip install Pillow watchdog pypdfium2
+pip install Pillow pypdfium2
 ```
 
 ## Uso

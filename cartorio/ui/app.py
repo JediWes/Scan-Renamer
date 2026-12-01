@@ -1,7 +1,7 @@
 """
 Janela principal: uma tela so, organizada por tipo de documento.
 
-  topo      logo, botao geral de monitoramento, tema, configuracoes, atalhos
+  topo      logo, tema, configuracoes, atalhos
   esquerda  tipos de documento com o status de cada um
   centro    cartao do tipo selecionado + painel Digitalizar (perfil do tipo)
   baixo     atividade de todos os tipos (historico, revisao, correcao, desfazer)
@@ -39,7 +39,7 @@ class App(tk.Tk):
         super().__init__()
         configurar_fontes(self)
         self.tipos = tp.Tipos()
-        # Procuracoes: fila de leitura e monitoramento vivem fora da interface,
+        # Procuracoes: a fila de leitura vive fora da interface,
         # para continuar durante a troca de tema
         self._ctrl_proc = ControleProcuracoes(
             ao_resultado=lambda r: self.after(0, lambda: self._ao_resultado_proc(r)))
@@ -47,14 +47,11 @@ class App(tk.Tk):
         prefs = carregar_preferencias()
         tema.definir_tema(prefs.get("tema", "escuro"))
         self._prefs = {
-            "delay":        prefs.get("delay", 0.3),
             "extensoes":    prefs.get("extensoes", EXTENSOES_PADRAO),
             "tema":         tema.tema_atual(),
-            "auto_iniciar": prefs.get("auto_iniciar", False),
             "geometria":    prefs.get("geometria", ""),
             "tipo_selecionado": prefs.get("tipo_selecionado", tp.IDS[0]),
         }
-        self._geral_ligado = False
         self.withdraw()
         for cls in ("Button", "Checkbutton", "Menubutton"):
             self.option_add(f"*{cls}.highlightThickness", 0)
@@ -107,17 +104,10 @@ class App(tk.Tk):
         tema_ico = "Modo claro" if tema.tema_atual() == "escuro" else "Modo escuro"
         for txt, cmd, dica in [(tema_ico, self._toggle_tema, "Alternar tema"),
                                ("Configurações", self._abrir_configs,
-                                "Extensões, tempo de espera e início automático  (Ctrl+,)"),
+                                "Extensões de arquivo consideradas  (Ctrl+,)"),
                                ("Atalhos", self._mostrar_atalhos, "Atalhos de teclado  (F1)")]:
             Botao(bf, txt, cmd, variante="fantasma", dica=dica).pack(side="left", padx=(0, 2))
 
-        geral = tk.Frame(hi, bg=T("SIDEBAR"))
-        geral.pack(side="right", padx=(0, 20))
-        self._btn_geral_var = tk.StringVar(value="Monitorar tudo  F5")
-        self._btn_geral = Botao(geral, comando=self.alternar_geral, textvariable=self._btn_geral_var,
-                                tamanho="lg", largura=230,
-                                dica="Liga ou desliga o monitoramento de todos os tipos marcados")
-        self._btn_geral.pack(side="right")
         tk.Frame(self, bg=T("BORDER"), height=1).pack(fill="x")
 
         # Rodape
@@ -150,14 +140,11 @@ class App(tk.Tk):
                                highlightthickness=1)
             if d["regra"] == tp.SEQUENCIA:
                 c = AbaDeclaracao(moldura, tid, self._log_global, self.get_prefs,
-                                  notificar=self._notificar, monitorar=self.tipos.monitorar(tid),
-                                  ao_mudar_monitorar=self._ao_mudar_monitorar,
+                                  notificar=self._notificar,
                                   ao_mudar_estado=self._atualizar_tipo, descricao=d["descricao"])
                 self.abas[tid] = c
             elif d["regra"] == tp.CONTEUDO:
                 c = CartaoProcuracao(moldura, self._ctrl_proc, self._notificar, d["descricao"],
-                                     monitorar=self.tipos.monitorar(tid),
-                                     ao_mudar_monitorar=self._ao_mudar_monitorar,
                                      ao_mudar_estado=self._atualizar_tipo)
             else:
                 c = CartaoOutros(moldura, self.tipos, self._notificar, d["descricao"],
@@ -177,7 +164,6 @@ class App(tk.Tk):
         self._tipo_atual = None
         for tid in tp.IDS:
             self._atualizar_tipo(tid)
-        self._atualizar_geral()
 
     def _notificar(self, *a, **k):
         self.notificar(*a, **k)
@@ -204,95 +190,11 @@ class App(tk.Tk):
         self._painel.definir_tipo(tid)
 
     def _atualizar_tipo(self, tid):
-        """Reflete o estado de um cartao na barra lateral e no cabecalho."""
+        """Reflete o estado de um cartao na barra lateral."""
         if not hasattr(self, "_barra") or tid not in getattr(self, "cartoes", {}):
             return
         c = self.cartoes[tid]
         self._barra.definir_estado(tid, c.estado(), c.subtitulo())
-        self._atualizar_geral()
-
-    def _monitoraveis(self):
-        return [(tid, c) for tid, c in self.cartoes.items()
-                if tp.POR_ID[tid]["regra"] != tp.MANUAL]
-
-    # Monitoramento geral
-
-    def _iniciar_tipo(self, tid):
-        c = self.cartoes[tid]
-        return c._iniciar(silencioso=True) if isinstance(c, AbaDeclaracao) else c.iniciar(silencioso=True)
-
-    def _parar_tipo(self, tid):
-        c = self.cartoes[tid]
-        if not c.monitorando:
-            return
-        if isinstance(c, AbaDeclaracao):
-            c._parar()
-        else:
-            c.parar()
-
-    def alternar_geral(self):
-        if self._geral_ligado or any(c.monitorando for _, c in self._monitoraveis()):
-            self.parar_todos()
-        else:
-            self.iniciar_todos()
-
-    def iniciar_todos(self, silencioso=False):
-        iniciados, sem_pasta = [], []
-        for tid, c in self._monitoraveis():
-            if not self.tipos.monitorar(tid):
-                continue
-            (iniciados if self._iniciar_tipo(tid) else sem_pasta).append(tid)
-        self._geral_ligado = bool(iniciados)
-        self._atualizar_geral()
-        if not iniciados:
-            self.notificar("Nada para monitorar",
-                           "Escolha a pasta de pelo menos um tipo de documento.", "aviso")
-            return
-        if not silencioso:
-            self.notificar("Monitorando", ", ".join(iniciados), "ok")
-        if sem_pasta:
-            self.notificar("Sem pasta configurada", ", ".join(sem_pasta) + " ficou de fora.", "aviso")
-
-    def parar_todos(self):
-        for tid, _ in self._monitoraveis():
-            self._parar_tipo(tid)
-        self._geral_ligado = False
-        self._atualizar_geral()
-        self.notificar("Monitoramento encerrado", tipo="info")
-
-    def _ao_mudar_monitorar(self, tid, valor):
-        self.tipos.definir_monitorar(tid, valor)
-        if self._geral_ligado:
-            if valor:
-                if not self._iniciar_tipo(tid):
-                    self.notificar("Sem pasta configurada", f"Escolha a pasta de {tid}.", "aviso")
-            else:
-                self._parar_tipo(tid)
-        c = self.cartoes[tid]
-        if isinstance(c, AbaDeclaracao):
-            c._visual_monitorando(c.monitorando)
-        else:
-            c.atualizar()
-
-    def _atualizar_geral(self):
-        if not hasattr(self, "_btn_geral"):
-            return
-        ativos = [tid for tid, c in self._monitoraveis() if c.monitorando]
-        total = sum(1 for tid, _ in self._monitoraveis() if self.tipos.monitorar(tid))
-        if ativos:
-            self._geral_ligado = True
-        if self._geral_ligado:
-            if self._btn_geral_var.get() != "Parar monitoramento  F5":
-                self._btn_geral_var.set("Parar monitoramento  F5")
-                self._btn_geral.configure(variante="perigo")
-            texto = f"Monitorando {len(ativos)} de {total} tipo(s)"
-            cor = T("OK")
-        else:
-            if self._btn_geral_var.get() != "Monitorar tudo  F5":
-                self._btn_geral_var.set("Monitorar tudo  F5")
-                self._btn_geral.configure(variante="primario")
-            texto, cor = "Monitoramento desligado", T("MUTED")
-        self._barra.definir_resumo(texto, cor)
 
     # Eventos de outras partes
 
@@ -330,7 +232,6 @@ class App(tk.Tk):
     # Atalhos
 
     def _bind_shortcuts(self):
-        self.bind_all("<F5>",            lambda e: self.alternar_geral())
         self.bind_all("<F7>",            lambda e: self._digitalizar_atalho())
         self.bind_all("<F2>",            lambda e: self._no_cartao("_verificar_numeracao"))
         self.bind_all("<Control-o>",     lambda e: self._no_cartao("_escolher_pasta"))
@@ -358,7 +259,6 @@ class App(tk.Tk):
 
     def _mostrar_atalhos(self):
         messagebox.showinfo("Atalhos de Teclado",
-            "F5          Ligar / desligar o monitoramento geral\n"
             "F7          Digitalizar para o tipo selecionado\n"
             "Ctrl+1..5   Selecionar tipo de documento\n"
             "F2          Detectar numeração da pasta\n"
@@ -472,20 +372,15 @@ class App(tk.Tk):
         anim.sumir(self, _reconstruir, 140)
 
     def _aplicar_tema_live(self):
-        """Reconstroi a interface no novo tema mantendo monitoramento, numeracao e sessao de scan."""
+        """Reconstroi a interface no novo tema mantendo numeracao e sessao de scan."""
         tipo_atual = self._tipo_atual
-        geral = self._geral_ligado
         estados = {}
         for tipo, aba in self.abas.items():
             estados[tipo] = {
                 "pasta": aba.pasta_var.get(), "num": aba.num_var.get(),
-                "observer": aba.observer if aba.monitorando else None,
-                "handler": aba.handler if aba.monitorando else None,
-                "proximo": aba.proximo_numero, "total": aba.total_renomeados,
+                "proximo": aba.proximo_numero,
                 "ultimo": aba._ultimo_caminho,
             }
-            aba.monitorando = False
-            aba.observer = None
         sessao = self._painel.estado()
 
         for w in list(self.winfo_children()):
@@ -502,17 +397,9 @@ class App(tk.Tk):
             aba.pasta_var.set(est["pasta"])
             aba.num_var.set(est["num"])
             aba.proximo_numero = est["proximo"]
-            aba.total_renomeados = est["total"]
             aba._ultimo_caminho = est["ultimo"]
-            if est["observer"]:
-                aba.observer = est["observer"]
-                aba.handler = est["handler"]
-                aba.handler.aba = aba   # o monitor passa a atualizar o cartao novo
-                aba.monitorando = True
-            aba._visual_monitorando(aba.monitorando)
             if est["pasta"] and os.path.isdir(est["pasta"]):
                 aba._atualizar_contador_pasta()
-        self._geral_ligado = geral
         self._painel.restaurar(sessao)
         self.update_idletasks()
         self.selecionar_tipo(tipo_atual or tp.IDS[0], animar=False)
@@ -529,8 +416,6 @@ class App(tk.Tk):
             anim.surgir(self, 260)
             self.after(50, self._barra.realinhar)
         anim.sumir(splash, _mostrar, 180)
-        if self._prefs.get("auto_iniciar", False):
-            self.after(600, lambda: self.iniciar_todos(silencioso=False))
 
     def report_callback_exception(self, exc, val, tb):
         """Erros em callbacks do Tk ficam visiveis e registrados em erros.log."""
@@ -562,13 +447,6 @@ class App(tk.Tk):
                 "Fechar mesmo assim? Os arquivos ficam com o nome original.",
                 icon="warning", parent=self):
             return
-        ativos = [tid for tid, c in self._monitoraveis() if c.monitorando]
-        if ativos and not messagebox.askyesno(
-                "Monitoramento ativo", f"Ativo em: {', '.join(ativos)}\n\nFechar mesmo assim?",
-                icon="warning", parent=self):
-            return
-        for tid, _ in self._monitoraveis():
-            self._parar_tipo(tid)
         for aba in self.abas.values():
             aba._persistir()
         self._prefs["geometria"] = self.geometry()

@@ -14,7 +14,7 @@ ARQUIVO = os.path.join(BASE_DIR, "historico.csv")
 CAMPOS = ["data_hora", "acao", "tipo", "pasta", "de", "para", "situacao", "detalhe"]
 
 # Acoes registradas
-RENOMEAR   = "renomear"    # monitoramento automatico (numeracao imageNNNNNN)
+RENOMEAR   = "renomear"    # numeracao pelo antigo monitoramento de pasta (registros antigos)
 LOTE       = "lote"        # renomeacao em lote
 SCANNER    = "scanner"     # PDF gerado pela digitalizacao
 DESFAZER   = "desfazer"    # reversao de uma renomeacao
@@ -120,7 +120,7 @@ def desfazer(entrada, antes_de_renomear=None):
     """
     Reverte a renomeacao 'entrada'. Retorna (ok, mensagem).
     antes_de_renomear(caminho_original) e chamado antes do os.rename, para que
-    o monitoramento ignore o arquivo que volta ao nome original.
+    nada trate como novo o arquivo que volta ao nome original.
     """
     pasta = entrada["pasta"]
     atual = os.path.join(pasta, entrada["para"])

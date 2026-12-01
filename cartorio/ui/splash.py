@@ -13,7 +13,7 @@ from . import anim
 
 LARGURA, ALTURA = 680, 400
 DURACAO_MS = 2300
-MENSAGENS = ["Carregando configurações…", "Preparando monitoramento…",
+MENSAGENS = ["Carregando configurações…", "Preparando os tipos de documento…",
              "Conectando ao scanner…", "Pronto"]
 
 # Paleta fixa da abertura (independe do tema)

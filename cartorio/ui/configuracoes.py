@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import messagebox
 
-from ..tema import T, FONT, FONT_B, FONT_SM, FONT_XS, F_MONO_B, F_SECAO, F_TITULO
+from ..tema import T, FONT_SM, FONT_XS, F_SECAO, F_TITULO
 from ..constantes import EXTENSOES_PADRAO
 from . import anim
 from .widgets import Botao
@@ -14,7 +14,7 @@ class TelaConfiguracoes(tk.Toplevel):
     def __init__(self, master, prefs, callback):
         super().__init__(master)
         self.title("Configurações")
-        self.geometry("440x460")
+        self.geometry("440x260")
         self.resizable(False, False)
         self.configure(bg=T("BG"))
         self.grab_set()
@@ -29,25 +29,10 @@ class TelaConfiguracoes(tk.Toplevel):
         body = tk.Frame(self, bg=T("BG"), padx=26, pady=18)
         body.pack(fill="both", expand=True)
 
-        # Delay
-        self._sec(body, "Espera antes de renomear")
-        self.delay_var = tk.DoubleVar(value=self.prefs.get("delay", 0.3))
-        dr = tk.Frame(body, bg=T("BG"))
-        dr.pack(fill="x", pady=(4, 16))
-        tk.Scale(dr, variable=self.delay_var, from_=0.1, to=3.0, resolution=0.1,
-                 orient="horizontal", bg=T("BG"), fg=T("TEXT"),
-                 troughcolor=T("CARD"), highlightthickness=0,
-                 activebackground=T("ACCENT"), length=300,
-                 font=FONT_XS).pack(side="left")
-        tk.Label(dr, textvariable=self.delay_var,
-                 font=F_MONO_B,
-                 bg=T("BG"), fg=T("SUBTEXT"), width=4).pack(side="left", padx=6)
-        tk.Label(dr, text="s", font=FONT_SM,
-                 bg=T("BG"), fg=T("MUTED")).pack(side="left")
-
         # Extensões
-        tk.Frame(body, bg=T("SEP"), height=1).pack(fill="x", pady=(0, 14))
-        self._sec(body, "Extensões monitoradas")
+        self._sec(body, "Extensões consideradas")
+        tk.Label(body, text="Tipos de arquivo contados na pasta e incluídos na renomeação em lote.",
+                 font=FONT_XS, bg=T("BG"), fg=T("MUTED"), anchor="w").pack(fill="x")
         ativas = set(self.prefs.get("extensoes", self.TODAS_EXTS))
         self.ext_vars = {}
         ef = tk.Frame(body, bg=T("BG"))
@@ -61,38 +46,6 @@ class TelaConfiguracoes(tk.Toplevel):
                            activebackground=T("BG"), activeforeground=T("TEXT"),
                            highlightthickness=0, bd=0
                            ).grid(row=i//4, column=i%4, sticky="w", padx=8, pady=3)
-
-        # Tema
-        tk.Frame(body, bg=T("SEP"), height=1).pack(fill="x", pady=(0, 14))
-        self._sec(body, "Tema da interface")
-        self.tema_var = tk.StringVar(value=self.prefs.get("tema", "escuro"))
-        tr = tk.Frame(body, bg=T("BG"))
-        tr.pack(fill="x", pady=(4, 0))
-        for val, lbl, em in [("escuro","Escuro",""), ("claro","Claro","")]:
-            f = tk.Frame(tr, bg=T("CARD"), padx=14, pady=8)
-            f.pack(side="left", padx=(0, 10))
-            tk.Radiobutton(f, text=lbl, variable=self.tema_var, value=val,
-                           font=FONT_B, bg=T("CARD"), fg=T("TEXT"),
-                           selectcolor=T("ACCENT"),
-                           activebackground=T("CARD"), activeforeground=T("TEXT"),
-                           highlightthickness=0).pack()
-
-        # Botões
-        # ── Auto-iniciar ──
-        tk.Frame(body, bg=T("SEP"), height=1).pack(fill="x", pady=(14, 14))
-        tk.Label(body, text="Comportamento", font=F_SECAO,
-                 bg=T("BG"), fg=T("MUTED"), anchor="w").pack(fill="x", pady=(0, 6))
-        self.autostart_var = tk.BooleanVar(value=self.prefs.get("auto_iniciar", False))
-        f_auto = tk.Frame(body, bg=T("CARD"), padx=16, pady=10)
-        f_auto.pack(fill="x")
-        tk.Checkbutton(f_auto,
-                       text="Iniciar monitoramento automaticamente ao abrir",
-                       variable=self.autostart_var,
-                       font=FONT,
-                       bg=T("CARD"), fg=T("TEXT"),
-                       selectcolor=T("ACCENT2"),
-                       activebackground=T("CARD"), activeforeground=T("TEXT"),
-                       highlightthickness=0, bd=0).pack(anchor="w")
 
         bf = tk.Frame(self, bg=T("BG"), padx=26, pady=12)
         bf.pack(fill="x")
@@ -111,10 +64,7 @@ class TelaConfiguracoes(tk.Toplevel):
             messagebox.showwarning("Atenção", "Selecione ao menos uma extensão.", parent=self)
             return
         # Guarda dados e callback ANTES de destruir a janela
-        novas = {"delay":        round(self.delay_var.get(), 1),
-                 "extensoes":    exts,
-                 "tema":         self.tema_var.get(),
-                 "auto_iniciar": self.autostart_var.get()}
+        novas = {"extensoes": exts}
         cb = self.callback
         # Destrói a janela PRIMEIRO — evita que winfo_children() do App
         # a destrua no meio da execução ao chamar _aplicar_tema_live()
