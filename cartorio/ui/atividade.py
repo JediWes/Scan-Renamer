@@ -16,6 +16,7 @@ TODOS = "Todos os tipos"
 ROTULO_ACAO = {
     historico.RENOMEAR: "Numerado", historico.LOTE: "Lote", historico.SCANNER: "Digitalizado",
     historico.PROCURACAO: "Lido", historico.CORRIGIR: "Corrigido", historico.DESFAZER: "Desfeito",
+    historico.DESCARTAR: "Descartado",
 }
 ROTULO_SITUACAO = {historico.OK: "OK", historico.REVISAR: "Revisar", historico.ERRO: "Erro"}
 
@@ -31,10 +32,12 @@ def _quando(data_hora):
 
 
 class ListaAtividade(tk.Frame):
-    def __init__(self, pai, tipos_ids, notificar, desfazer):
+    def __init__(self, pai, tipos_ids, notificar, desfazer, descartar=None):
         super().__init__(pai, bg=T("BG"))
         self.notificar = notificar
         self._desfazer = desfazer
+        self._descartar_cb = descartar
+        self._resolveu = {}           # id(registro que resolve) -> id(registro resolvido)
         self._registros = []          # dicts do historico, mais antigo primeiro
         self._resolvidos = {}         # id(registro) -> "Corrigido" | "Desfeito"
         self._por_iid = {}
@@ -62,19 +65,23 @@ class ListaAtividade(tk.Frame):
                              activeforeground=T("TEXT"), highlightthickness=0, bd=0)
         chk.pack(side="left", padx=(0, 8))
         Dica(chk, "Mostra só os arquivos que precisam de conferência")
-        campo = CampoTexto(cab, self.busca, exemplo="Buscar nome ou placa", width=18)
+        campo = CampoTexto(cab, self.busca, exemplo="Buscar nome ou placa", width=16)
         campo.pack(side="left", ipady=4)
         self.busca.trace_add("write", lambda *_: self._agendar_busca())
         self._job_busca = None
 
         Botao(cab, "Planilha", self._abrir_csv, variante="fantasma", tamanho="sm",
               dica="Abre o histórico completo no Excel").pack(side="right")
-        Botao(cab, "Desfazer última", lambda: self._desfazer(), variante="secundario",
+        Botao(cab, "Desfazer", lambda: self._desfazer(), variante="secundario",
               tamanho="sm", dica="Volta a última renomeação ao nome anterior  (Ctrl+Z)"
               ).pack(side="right", padx=(0, 6))
         Botao(cab, "Abrir", self._abrir_arquivo, variante="secundario", tamanho="sm",
               dica="Abre o arquivo selecionado").pack(side="right", padx=(0, 6))
-        Botao(cab, "Corrigir nome", self._corrigir, tamanho="sm",
+        Botao(cab, "Descartar", self._descartar, variante="secundario", tamanho="sm",
+              dica="Escaneou errado? Tira o arquivo da pasta (vai para a subpasta Descartados) "
+                   "e, se era o último número, a numeração volta  (Delete)"
+              ).pack(side="right", padx=(0, 6))
+        Botao(cab, "Corrigir", self._corrigir, tamanho="sm",
               dica="Renomeia o arquivo selecionado (ou dê dois cliques numa linha a revisar)"
               ).pack(side="right", padx=(0, 6))
 
@@ -101,6 +108,7 @@ class ListaAtividade(tk.Frame):
         self.tv.tag_configure("apagado", foreground=T("MUTED"))
         self.tv.bind("<<TreeviewSelect>>", lambda e: self._mostrar_detalhe())
         self.tv.bind("<Double-1>", self._duplo_clique)
+        self.tv.bind("<Delete>", lambda e: self._descartar())
         self._vazio = tk.Label(caixa, text="Nada por aqui ainda.\nAs renomeações e "
                                            "digitalizações de todos os tipos aparecem aqui.",
                                font=FONT_SM, bg=T("PANEL"), fg=T("MUTED"), justify="center")
@@ -110,12 +118,16 @@ class ListaAtividade(tk.Frame):
     def _incorporar(self, ln):
         """Adiciona um registro e marca o registro anterior que ele resolve."""
         acao = ln.get("acao")
-        if acao in (historico.CORRIGIR, historico.DESFAZER):
+        if acao in (historico.CORRIGIR, historico.DESFAZER, historico.DESCARTAR):
             for anterior in reversed(self._registros):
                 arquivo = anterior.get("para") or anterior.get("de")   # erro: ficou o original
                 if anterior.get("pasta") == ln.get("pasta") and arquivo == ln.get("de") \
                         and id(anterior) not in self._resolvidos:
                     self._resolvidos[id(anterior)] = ROTULO_ACAO[acao]
+                    self._resolveu[id(ln)] = id(anterior)
+                    # Desfazer um descarte devolve a linha original ao estado anterior
+                    if acao == historico.DESFAZER and anterior.get("acao") == historico.DESCARTAR:
+                        self._resolvidos.pop(self._resolveu.get(id(anterior)), None)
                     break
         self._registros.append(ln)
         del self._registros[:-LIMITE]
@@ -271,6 +283,19 @@ class ListaAtividade(tk.Frame):
             self.notificar("Não foi possível renomear", str(e), "erro")
             return
         self.notificar("Nome corrigido", os.path.basename(destino), "ok")
+
+    def _descartar(self):
+        ln = self._selecionado()
+        caminho = self._caminho(ln)
+        if not caminho or ln.get("acao") in (historico.DESCARTAR, historico.DESFAZER) \
+                and historico.PASTA_DESCARTADOS in (ln.get("para") or ""):
+            self.notificar("Selecione um arquivo", "Escolha na lista o arquivo a descartar.", "info")
+            return
+        if not os.path.exists(caminho):
+            self.notificar("Arquivo não encontrado", os.path.basename(caminho), "erro")
+            return
+        if self._descartar_cb:
+            self._descartar_cb(caminho, ln.get("tipo", ""))
 
     def _abrir_arquivo(self):
         caminho = self._caminho(self._selecionado())

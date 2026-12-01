@@ -48,6 +48,10 @@ class AbaDeclaracao(tk.Frame):
         self.count_var = tk.StringVar(value="—")
         self.proximo_numero = self._numero_digitado() or 0
         self._build()
+        # Qualquer mudanca no numero (Detectar, edicao manual, descarte) vale na hora,
+        # inclusive para o monitoramento em andamento
+        self._persistido = self.num_var.get()
+        self.num_var.trace_add("write", self._numero_editado)
         if _p and os.path.isdir(_p): self._atualizar_contador_pasta()
 
     def _build(self):
@@ -211,12 +215,34 @@ class AbaDeclaracao(tk.Frame):
             return
         prox = detectar_proximo_numero(p)
         if prox is None:
-            if not silencioso: self.notificar("Nenhum arquivo numerado", "A numeração atual foi mantida.", "info")
+            if not silencioso:
+                self.notificar("Nenhum arquivo numerado na pasta",
+                               "A numeração foi mantida. Para mudar, clique no número e digite.", "info")
             return
+        anterior = self._numero_atual()
         self.num_var.set(f"image{prox:06d}")
         if not silencioso:
-            self.notificar("Numeração detectada",
-                           f"Último: image{prox-1:06d}   ·   Próximo: image{prox:06d}", "ok")
+            if prox == anterior:
+                msg = f"O próximo já era image{prox:06d} (último na pasta: image{prox-1:06d})."
+            else:
+                msg = f"Último na pasta: image{prox-1:06d}   ·   Próximo: image{prox:06d}"
+            self.notificar("Numeração detectada", msg, "ok")
+
+    def _numero_editado(self, *_):
+        n = self._numero_digitado()
+        if n is None:
+            return
+        with self.lock_numero:
+            if self.monitorando and n != self.proximo_numero:
+                self.proximo_numero = n
+        if self.num_var.get() != self._persistido:
+            self._persistido = self.num_var.get()
+            self._persistir()
+        self._ao_mudar_estado(self.tipo)
+
+    def definir_numero(self, n):
+        """Define o proximo numero (usado ao descartar um arquivo)."""
+        self.num_var.set(f"image{n:06d}")
 
     def _toggle(self):
         if self.monitorando: self._parar()

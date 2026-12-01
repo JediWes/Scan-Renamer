@@ -20,8 +20,10 @@ SCANNER    = "scanner"     # PDF gerado pela digitalizacao
 DESFAZER   = "desfazer"    # reversao de uma renomeacao
 PROCURACAO = "procuracao"  # procuracao nomeada pelo conteudo
 CORRIGIR   = "corrigir"    # nome corrigido manualmente
+DESCARTAR  = "descartar"   # arquivo movido para a subpasta Descartados
 
-DESFAZIVEIS = (RENOMEAR, LOTE, PROCURACAO, CORRIGIR)
+DESFAZIVEIS = (RENOMEAR, LOTE, PROCURACAO, CORRIGIR, DESCARTAR)
+PASTA_DESCARTADOS = "Descartados"
 
 # Situacao de cada registro
 OK, REVISAR, ERRO = "ok", "revisar", "erro"
@@ -135,6 +137,28 @@ def desfazer(entrada, antes_de_renomear=None):
         return False, f"Não foi possível renomear: {e}"
     registrar(DESFAZER, entrada["tipo"], pasta, entrada["para"], entrada["de"])
     return True, f"{entrada['para']}  →  {entrada['de']}"
+
+
+def descartar(caminho, tipo, antes_de_renomear=None):
+    """
+    Tira um arquivo da pasta movendo-o para a subpasta Descartados (nada e
+    apagado; Ctrl+Z traz de volta). Retorna o novo caminho.
+    """
+    pasta, nome = os.path.split(caminho)
+    destino_pasta = os.path.join(pasta, PASTA_DESCARTADOS)
+    os.makedirs(destino_pasta, exist_ok=True)
+    base, ext = os.path.splitext(nome)
+    destino = os.path.join(destino_pasta, nome)
+    n = 2
+    while os.path.exists(destino):
+        destino = os.path.join(destino_pasta, f"{base} ({n}){ext}")
+        n += 1
+    if antes_de_renomear:
+        antes_de_renomear(caminho)
+    os.rename(caminho, destino)
+    relativo = PASTA_DESCARTADOS + "/" + os.path.basename(destino)
+    registrar(DESCARTAR, tipo, pasta, nome, relativo, detalhe="Movido para a subpasta Descartados")
+    return destino
 
 
 def renomear(caminho, novo_nome, tipo, antes_de_renomear=None):

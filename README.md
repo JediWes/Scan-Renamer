@@ -31,6 +31,7 @@ Uma tela só, organizada por **tipo de documento**:
 | Ctrl+O | Escolher a pasta do tipo selecionado |
 | Ctrl+F | Buscar na atividade |
 | Ctrl+Z | Desfazer a última renomeação |
+| Delete | Descartar o arquivo selecionado na atividade (vai para a subpasta Descartados) |
 | Ctrl+, | Configurações |
 | F1 | Lista de atalhos |
 

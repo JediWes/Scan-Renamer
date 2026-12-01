@@ -170,7 +170,8 @@ class App(tk.Tk):
                                          self._notificar, self._log_global)
         self._painel.pack(side="right", fill="y")
 
-        self._atividade = ListaAtividade(direita, tp.IDS, self._notificar, self._desfazer_ultima)
+        self._atividade = ListaAtividade(direita, tp.IDS, self._notificar, self._desfazer_ultima,
+                                         descartar=self._descartar_arquivo)
         self._atividade.pack(fill="both", expand=True, pady=(14, 0))
 
         self._tipo_atual = None
@@ -377,6 +378,38 @@ class App(tk.Tk):
         self.after(300, lambda: self.attributes("-topmost", False))
         self.focus_force()
 
+    # Descartar
+
+    def _descartar_arquivo(self, caminho, tipo):
+        """Escaneamento errado: tira o arquivo da pasta e, se era o ultimo, volta a numeracao."""
+        nome = os.path.basename(caminho)
+        aba = self.abas.get(tipo)
+        m = re.fullmatch(r"image(\d{6})\.\w+", nome, re.IGNORECASE)
+        n = int(m.group(1)) if m else None
+        volta = aba is not None and n is not None and aba._numero_atual() == n + 1
+        aviso = (f"A numeração volta para image{n:06d}." if volta else
+                 "A numeração não muda (há arquivos depois dele)." if aba is not None and n is not None
+                 else "")
+        if not messagebox.askyesno(
+                "Descartar arquivo",
+                f"Descartar {nome}?\n\nEle vai para a subpasta “Descartados” da mesma pasta "
+                f"(nada é apagado; Ctrl+Z traz de volta). {aviso}", parent=self):
+            return
+        try:
+            historico.descartar(caminho, tipo, antes_de_renomear=lambda p: ignorar_temporariamente(p, 15))
+        except OSError as e:
+            self.notificar("Não foi possível descartar", str(e), "erro")
+            return
+        if volta:
+            aba.definir_numero(n)
+            aba._atualizar_contador_pasta()
+            self.notificar("Arquivo descartado", f"{nome}. Próximo número: image{n:06d}.", "aviso")
+        else:
+            self.notificar("Arquivo descartado", nome, "aviso")
+        c = self.cartoes.get(tipo)
+        if isinstance(c, CartaoProcuracao):
+            c.atualizar()
+
     # Desfazer
 
     def _desfazer_ultima(self, confirmar=True, parent=None):
@@ -398,10 +431,18 @@ class App(tk.Tk):
             return False
         self.notificar("Renomeação desfeita", msg, "aviso")
         aba = self.abas.get(entrada["tipo"])
-        m = re.fullmatch(r"image(\d{6})\.\w+", entrada["para"], re.IGNORECASE)
-        if aba and m and entrada.get("acao") != historico.CORRIGIR:
-            aba.devolver_numero(int(m.group(1)))
-            aba._atualizar_contador_pasta()
+        if entrada.get("acao") == historico.DESCARTAR:
+            # Arquivo voltou da subpasta: se a numeracao tinha voltado por causa dele, avanca de novo
+            m = re.fullmatch(r"image(\d{6})\.\w+", entrada["de"], re.IGNORECASE)
+            if aba and m and aba._numero_atual() == int(m.group(1)):
+                aba.definir_numero(int(m.group(1)) + 1)
+            if aba:
+                aba._atualizar_contador_pasta()
+        else:
+            m = re.fullmatch(r"image(\d{6})\.\w+", entrada["para"], re.IGNORECASE)
+            if aba and m and entrada.get("acao") != historico.CORRIGIR:
+                aba.devolver_numero(int(m.group(1)))
+                aba._atualizar_contador_pasta()
         c = self.cartoes.get(entrada["tipo"])
         if isinstance(c, CartaoProcuracao):
             c.atualizar()

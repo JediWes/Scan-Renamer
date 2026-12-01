@@ -52,37 +52,50 @@ class RenomeadorHandler(FileSystemEventHandler):
         if not self._deve_tratar(p): return
         time.sleep(self.delay)
         if _ignorado(p): return
-        with self.aba.lock_numero: self._renomear(p)
+        self._tratar(p)
 
     def on_moved(self, event):
         if event.is_directory: return
         d = event.dest_path
         if not self._deve_tratar(d): return
-        with self.aba.lock_numero: self._renomear(d)
+        self._tratar(d)
+
+    def _tratar(self, orig):
+        """
+        Renomeia sob a trava da numeracao e so depois avisa a interface.
+        Chamar o Tk segurando a trava trava o programa: a interface pode estar
+        esperando a mesma trava enquanto o Tk espera a interface.
+        """
+        aba = self.aba
+        with aba.lock_numero:
+            resultado = self._renomear(orig)
+        if resultado is None:
+            return
+        erro, novo, novo_c, pasta = resultado
+        if erro:
+            aba.log(f"Erro ao renomear: {erro}", "err")
+            return
+        historico.registrar(historico.RENOMEAR, aba.tipo, pasta, os.path.basename(orig), novo)
+        aba.atualizar_contador()
+        aba.flash_notificacao(novo, novo_c)
 
     def _renomear(self, orig):
-        if not os.path.exists(orig): return
+        """So operacoes de arquivo e numeracao. Retorna (erro, novo, caminho, pasta) ou None."""
+        if not os.path.exists(orig): return None
         self._em_processo.add(orig)
+        pasta = os.path.dirname(orig)
         try:
             ext = os.path.splitext(orig)[1].lower()
-            pasta = os.path.dirname(orig)
             n = self.aba.proximo_numero
-            while True:
-                novo = f"image{n:06d}{ext}"
-                novo_c = os.path.join(pasta, novo)
-                if not os.path.exists(novo_c): break
-                self.aba.log(f"image{n:06d}{ext} já existe, tentando próximo", "warn")
-                n += 1
-            self.aba.proximo_numero = n
+            while os.path.exists(os.path.join(pasta, f"image{n:06d}{ext}")):
+                n += 1     # ja existe: usa o proximo livre
+            novo = f"image{n:06d}{ext}"
+            novo_c = os.path.join(pasta, novo)
             os.rename(orig, novo_c)
-            self.aba.proximo_numero += 1
+            self.aba.proximo_numero = n + 1
             self.aba.total_renomeados += 1
-            historico.registrar(historico.RENOMEAR, self.aba.tipo, pasta,
-                                os.path.basename(orig), novo)
-            self.aba.log(f"{os.path.basename(orig)}  →  {novo}", "ok")
-            self.aba.atualizar_contador()
-            self.aba.flash_notificacao(novo, novo_c)
+            return ("", novo, novo_c, pasta)
         except Exception as e:
-            self.aba.log(f"Erro ao renomear: {e}", "err")
+            return (str(e), "", "", pasta)
         finally:
             self._em_processo.discard(orig)
